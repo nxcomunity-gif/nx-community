@@ -27,6 +27,9 @@ local envTable = (type(getgenv) == "function" and getgenv()) or _G
 local decompileFn = (type(decompile) == "function" and decompile)
     or (envTable and type(envTable.decompile) == "function" and envTable.decompile)
     or nil
+local gethiddenFn = (type(gethiddenproperty) == "function" and gethiddenproperty)
+    or (envTable and type(envTable.gethiddenproperty) == "function" and envTable.gethiddenproperty)
+    or nil
 
 local COPIER_FOLDER = "NX Community"
 local canUseFolder = false
@@ -643,6 +646,31 @@ local function shouldSkipInstance(inst, isWorkspaceRoot)
     return false
 end
 
+local function getHidden(inst, prop)
+    if not gethiddenFn then return nil end
+    local ok, v = pcall(gethiddenFn, inst, prop)
+    if ok then return v end
+    return nil
+end
+
+local B64_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+local function b64encodeStr(str)
+    local out = {}
+    for i = 1, #str, 3 do
+        local a, b, c = string.byte(str, i, i + 2)
+        local n = a * 65536 + (b or 0) * 256 + (c or 0)
+        local c1 = math.floor(n / 262144) % 64
+        local c2 = math.floor(n / 4096) % 64
+        local c3 = math.floor(n / 64) % 64
+        local c4 = n % 64
+        out[#out + 1] = B64_CHARS:sub(c1 + 1, c1 + 1)
+            .. B64_CHARS:sub(c2 + 1, c2 + 1)
+            .. (b and B64_CHARS:sub(c3 + 1, c3 + 1) or "=")
+            .. (c and B64_CHARS:sub(c4 + 1, c4 + 1) or "=")
+    end
+    return table.concat(out)
+end
+
 local function serializeProperties(buf, inst, refMap, wantDecompile)
     writeProp(buf, "Name", "string", safeGet(inst, "Name") or inst.ClassName, refMap)
 
@@ -665,6 +693,36 @@ local function serializeProperties(buf, inst, refMap, wantDecompile)
     local clsProps = CLASS_PROPS[inst.ClassName]
     if clsProps then
         emitList(buf, inst, clsProps, refMap)
+    end
+
+    -- Geometri mesh & union (tanpa ini mesh salah ukuran / union kosong di Studio)
+    if inst:IsA("MeshPart") then
+        local isz = safeGet(inst, "MeshSize") or getHidden(inst, "InitialSize")
+        if typeof(isz) == "Vector3" then
+            writeProp(buf, "InitialSize", "Vector3", isz, refMap)
+        end
+    elseif inst:IsA("PartOperation") then
+        emitList(buf, inst, {
+            { "UsePartColor", "bool" },
+            { "RenderFidelity", "token" },
+            { "CollisionFidelity", "token" },
+            { "SmoothingAngle", "float" },
+        }, refMap)
+        local aid = getHidden(inst, "AssetId")
+        if typeof(aid) == "Content" then aid = safeGet(aid, "Uri") end
+        if aid ~= nil and tostring(aid) ~= "" then
+            writeProp(buf, "AssetId", "Content", tostring(aid), refMap)
+        end
+        local isz = getHidden(inst, "InitialSize")
+        if typeof(isz) == "Vector3" then
+            writeProp(buf, "InitialSize", "Vector3", isz, refMap)
+        end
+        for _, bp in ipairs({ "ChildData", "MeshData" }) do
+            local d = getHidden(inst, bp)
+            if type(d) == "string" and #d > 0 then
+                table.insert(buf, '<BinaryString name="' .. bp .. '">' .. b64encodeStr(d) .. '</BinaryString>')
+            end
+        end
     end
 
     if inst:IsA("LuaSourceContainer") then
@@ -889,6 +947,141 @@ local function exportWithNXEngine(config, onProgress)
     return true, totalCount
 end
 
+
+------------------------------------------------------------------
+-- CACHE STREAMING
+-- Di map StreamingEnabled, bagian yang jauh dihapus dari client (stream out).
+-- Cache ini menyimpan salinan bagian yang dihapus, lalu waktu Copy Map
+-- dimasukkan lagi sebentar supaya ikut tersimpan.
+------------------------------------------------------------------
+local NXCache = { enabled = false, count = 0, suspended = false }
+do
+    local entries = {}
+    local removingRoots = setmetatable({}, { __mode = "k" })
+    local conn
+
+    local function posOf(inst)
+        if inst:IsA("BasePart") then return inst.Position end
+        local ok, p = pcall(function() return inst:GetPivot().Position end)
+        return ok and p or nil
+    end
+
+    local function keyOf(inst, parentPath)
+        local p = posOf(inst)
+        local ps = p and string.format("%d,%d,%d", math.floor(p.X + 0.5), math.floor(p.Y + 0.5), math.floor(p.Z + 0.5)) or "-"
+        return parentPath .. "|" .. inst.ClassName .. "|" .. inst.Name .. "|" .. ps
+    end
+
+    local function fullName(inst)
+        local ok, n = pcall(function() return inst:GetFullName() end)
+        return ok and n or "?"
+    end
+
+    local function resolvePath(path)
+        local cur = game
+        for seg in tostring(path):gmatch("[^%.]+") do
+            cur = cur:FindFirstChild(seg)
+            if not cur then return nil end
+        end
+        return cur
+    end
+
+    local function eligible(inst)
+        if not (inst:IsA("BasePart") or inst:IsA("Model")) then return false end
+        if inst:IsA("Terrain") or inst.Name == "NX_BasecampClone" then return false end
+        for _, pl in ipairs(Players:GetPlayers()) do
+            local ch = pl.Character
+            if ch and (inst == ch or inst:IsDescendantOf(ch)) then return false end
+        end
+        return true
+    end
+
+    local function onRemoving(inst)
+        if not NXCache.enabled or NXCache.suspended then return end
+        local a = inst.Parent
+        while a and a ~= workspace do
+            if removingRoots[a] then
+                removingRoots[inst] = true
+                return
+            end
+            a = a.Parent
+        end
+        local parent = inst.Parent
+        if not parent or not eligible(inst) then return end
+        removingRoots[inst] = true
+        task.defer(function() removingRoots[inst] = nil end)
+        local oldArch = inst.Archivable
+        pcall(function() inst.Archivable = true end)
+        local ok, clone = pcall(function() return inst:Clone() end)
+        pcall(function() inst.Archivable = oldArch end)
+        if ok and clone then
+            local pPath = fullName(parent)
+            local key = keyOf(inst, pPath)
+            if not entries[key] then NXCache.count += 1 end
+            entries[key] = { clone = clone, parent = parent, parentPath = pPath }
+        end
+    end
+
+    function NXCache.setEnabled(v)
+        NXCache.enabled = v and true or false
+        if NXCache.enabled and not conn then
+            conn = workspace.DescendantRemoving:Connect(onRemoving)
+        elseif not NXCache.enabled and conn then
+            conn:Disconnect()
+            conn = nil
+        end
+    end
+
+    function NXCache.clear()
+        for _, e in pairs(entries) do pcall(function() e.clone:Destroy() end) end
+        entries = {}
+        NXCache.count = 0
+    end
+
+    -- Masukkan bagian cache yang sekarang tidak ada di map. Return list untuk dicabut lagi.
+    function NXCache.restore()
+        local inserted = {}
+        local liveKeys = {}
+        NXCache.suspended = true
+        for _, e in pairs(entries) do
+            local parent = e.parent
+            if not parent or (parent ~= workspace and not parent:IsDescendantOf(game)) then
+                parent = resolvePath(e.parentPath)
+            end
+            if parent then
+                local pPath = fullName(parent)
+                local lk = liveKeys[parent]
+                if not lk then
+                    lk = {}
+                    for _, c in ipairs(parent:GetChildren()) do
+                        if c:IsA("BasePart") or c:IsA("Model") then
+                            lk[keyOf(c, pPath)] = true
+                        end
+                    end
+                    liveKeys[parent] = lk
+                end
+                local k = keyOf(e.clone, pPath)
+                if not lk[k] then
+                    if pcall(function() e.clone.Parent = parent end) then
+                        inserted[#inserted + 1] = e.clone
+                        lk[k] = true
+                    end
+                end
+            end
+        end
+        NXCache.suspended = false
+        return inserted
+    end
+
+    function NXCache.cleanup(inserted)
+        NXCache.suspended = true
+        for _, c in ipairs(inserted or {}) do
+            pcall(function() c.Parent = nil end)
+        end
+        NXCache.suspended = false
+    end
+end
+NXCache.setEnabled(workspace.StreamingEnabled)
 
 ------------------------------------------------------------------
 -- Helper nama file + export
@@ -4371,6 +4564,12 @@ TabCopy:Button({
 
         task.spawn(function()
             local t0 = os.clock()
+            local cacheInserted = {}
+            if NXCache.count > 0 then
+                setDesc(StatusPara, "Memasukkan " .. NXCache.count .. " bagian dari cache streaming...")
+                local okR, res = pcall(NXCache.restore)
+                if okR then cacheInserted = res end
+            end
             local ok, result, errDetail = pcall(exportWithNXEngine, {
                 saveAll = optSaveFull,
                 ws = true,
@@ -4385,6 +4584,7 @@ TabCopy:Button({
             }, function(msg)
                 setDesc(StatusPara, msg)
             end)
+            pcall(NXCache.cleanup, cacheInserted)
 
             local success, info = ok, result
             if ok and result == false then
@@ -4467,6 +4667,8 @@ local function refreshBypassStatus()
     end
     if not workspace.StreamingEnabled then
         txt = txt .. "\n(Map ini tidak pakai StreamingEnabled, semua sudah ke-render)"
+    else
+        txt = txt .. "\nCache: " .. (NXCache.enabled and "ON" or "OFF") .. " | " .. tostring(NXCache.count) .. " bagian tersimpan"
     end
     setDesc(BypassStatus, txt)
 end
@@ -4616,10 +4818,115 @@ TabBypass:Button({
     end,
 })
 
+TabBypass:Toggle({
+    Title = "Cache Streaming (Simpan yang Hilang)",
+    Desc = "Bagian map yang hilang karena jauh tetap disimpan & ikut ke file copy",
+    Value = NXCache.enabled,
+    Default = NXCache.enabled,
+    Callback = function(state)
+        NXCache.setEnabled(state)
+        refreshBypassStatus()
+    end,
+})
+
+local gridScanning = false
+TabBypass:Button({
+    Title = "Render Seluruh Map (Scan Grid)",
+    Desc = "Minta server kirim semua area map (tanpa teleport). Pakai bareng Cache.",
+    Icon = "scan",
+    Callback = function()
+        if not workspace.StreamingEnabled then
+            notify("Scan Grid", "Map ini tidak pakai streaming, semua sudah ke-render", "check", 3)
+            return
+        end
+        if gridScanning then
+            gridScanning = false
+            notify("Scan Grid", "Dihentikan", "x", 2)
+            return
+        end
+        gridScanning = true
+        if not NXCache.enabled then NXCache.setEnabled(true) end
+        task.spawn(function()
+            -- Batas map dari bagian yang sudah ke-load + jalur bypass
+            local minV, maxV
+            local function addPos(p)
+                if not minV then minV, maxV = p, p return end
+                minV = Vector3.new(math.min(minV.X, p.X), math.min(minV.Y, p.Y), math.min(minV.Z, p.Z))
+                maxV = Vector3.new(math.max(maxV.X, p.X), math.max(maxV.Y, p.Y), math.max(maxV.Z, p.Z))
+            end
+            local n = 0
+            for _, d in ipairs(workspace:GetDescendants()) do
+                if d:IsA("BasePart") and not d:IsA("Terrain") and d.Size.Magnitude < 2000 then
+                    addPos(d.Position)
+                end
+                n += 1
+                if n % 3000 == 0 then task.wait() end
+            end
+            for _, p in ipairs(pathPoints) do addPos(p) end
+            local hrp = getHRP()
+            if hrp then addPos(hrp.Position) end
+            if not minV then gridScanning = false return end
+            local pad = 512
+            minV = minV - Vector3.new(pad, pad, pad)
+            maxV = maxV + Vector3.new(pad, pad, pad)
+            local size = maxV - minV
+            local step = 384
+            local MAX_POINTS = 500
+            while math.ceil(size.X / step) * math.ceil(size.Y / step) * math.ceil(size.Z / step) > MAX_POINTS do
+                step += 64
+            end
+            local nx, ny, nz = math.ceil(size.X / step), math.ceil(size.Y / step), math.ceil(size.Z / step)
+            local total, done = nx * ny * nz, 0
+            notify("Scan Grid", "Render " .. total .. " titik, tunggu ya...", "scan", 4)
+            for ix = 0, nx - 1 do
+                for iz = 0, nz - 1 do
+                    for iy = 0, ny - 1 do
+                        if not gridScanning then break end
+                        local pos = minV + Vector3.new((ix + 0.5) * step, (iy + 0.5) * step, (iz + 0.5) * step)
+                        streamAround(pos)
+                        done += 1
+                        if done % 5 == 0 then
+                            setDesc(BypassStatus, "Scan Grid: " .. done .. "/" .. total
+                                .. "\nCache: " .. NXCache.count .. " bagian tersimpan")
+                        end
+                        task.wait(0.15)
+                    end
+                end
+            end
+            gridScanning = false
+            refreshBypassStatus()
+            notify("Scan Grid Selesai", "Sekarang tekan Copy / Save Map", "check", 5)
+        end)
+    end,
+})
+
+TabBypass:Button({
+    Title = "Hapus Cache Streaming",
+    Desc = "Kosongkan cache (kalau mau copy ulang dari awal)",
+    Icon = "trash-2",
+    Callback = function()
+        NXCache.clear()
+        refreshBypassStatus()
+        notify("Cache", "Cache streaming dikosongkan", "trash-2", 2)
+    end,
+})
+
 refreshBypassStatus()
+
+local bypassAlive = true
+task.spawn(function()
+    while bypassAlive do
+        task.wait(3)
+        if not gridScanning then refreshBypassStatus() end
+    end
+end)
 
 pcall(function()
     Window:OnDestroy(function()
+        bypassAlive = false
+        gridScanning = false
+        NXCache.setEnabled(false)
+        NXCache.clear()
         streamingOn = false
         bypassV2On = false
         if bcClone then bcClone:Destroy() end
@@ -5191,7 +5498,8 @@ TabInfo:Paragraph({
     Desc = "writefile: " .. mark(hasWriteFile)
         .. "\nappendfile: " .. mark(hasAppendFile)
         .. "\nmakefolder: " .. mark(hasMakeFolder)
-        .. "\ndecompile: " .. mark(decompileFn ~= nil),
+        .. "\ndecompile: " .. mark(decompileFn ~= nil)
+        .. "\ngethiddenproperty (union): " .. mark(gethiddenFn ~= nil),
 })
 TabInfo:Section({ Title = "Tentang" })
 TabInfo:Paragraph({
