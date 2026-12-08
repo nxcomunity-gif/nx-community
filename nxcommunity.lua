@@ -66,8 +66,27 @@ end
 -- (dipakai serializer untuk skip GUI sendiri; WindUI ada di CoreGui jadi tidak ikut tersimpan)
 local ScreenGui, NotifGui = nil, nil
 
+-- Buang byte UTF-8 rusak (bikin Studio error "ill-formed XML")
+local function fixUtf8(str)
+    if not utf8 or type(utf8.len) ~= "function" then return str end
+    if utf8.len(str) then return str end
+    local out = {}
+    local i = 1
+    while i <= #str do
+        local ok, bad = utf8.len(str, i)
+        if ok then
+            out[#out + 1] = str:sub(i)
+            break
+        end
+        out[#out + 1] = str:sub(i, bad - 1)
+        out[#out + 1] = "?"
+        i = bad + 1
+    end
+    return table.concat(out)
+end
+
 local function xmlEscape(str)
-    str = tostring(str or "")
+    str = fixUtf8(tostring(str or ""))
     str = str:gsub("[%z\1-\8\11\12\14-\31]", "")
     str = str:gsub("&", "&amp;")
     str = str:gsub("<", "&lt;")
@@ -78,9 +97,10 @@ local function xmlEscape(str)
 end
 
 local function cdataEscape(str)
-    str = tostring(str or "")
+    str = fixUtf8(tostring(str or ""))
     str = str:gsub("[%z\1-\8\11\12\14-\31]", "")
-    return str:gsub("%]%]>","]]]]><![CDATA[>")
+    str = str:gsub("%]%]>", "]]]]><![CDATA[>")
+    return str
 end
 
 local function fmtNum(n)
@@ -875,8 +895,20 @@ local function exportWithNXEngine(config, onProgress)
         local rid = refMap[inst]
         if not rid then return end
 
-        table.insert(buf, '<Item class="' .. xmlEscape(inst.ClassName) .. '" referent="' .. rid .. '">\n<Properties>\n')
-        serializeProperties(buf, inst, refMap, config.decompile)
+        -- Properti ditulis ke buffer sementara: kalau 1 objek error, XML tetap utuh
+        local okCls, cls = pcall(function() return inst.ClassName end)
+        if not okCls then return end
+        local tmp = {}
+        local okP, errP = pcall(serializeProperties, tmp, inst, refMap, config.decompile)
+        if not okP then
+            tmp = {}
+            writeProp(tmp, "Name", "string", safeGet(inst, "Name") or cls, refMap)
+            warn("[NX Community] Properti dilewati:", cls, errP)
+        end
+        table.insert(buf, '<Item class="' .. xmlEscape(cls) .. '" referent="' .. rid .. '">\n<Properties>\n')
+        for _, piece in ipairs(tmp) do
+            table.insert(buf, piece)
+        end
         table.insert(buf, '\n</Properties>\n')
 
         processed += 1
@@ -962,6 +994,18 @@ local function exportWithNXEngine(config, onProgress)
         local okWrite, writeErr = pcall(writefile, config.fullPath, table.concat(buf))
         if not okWrite then
             return false, "Gagal writefile: " .. tostring(writeErr)
+        end
+    end
+
+    -- Cek file benar-benar lengkap (awal <roblox, akhir </roblox>)
+    if type(readfile) == "function" then
+        task.wait(0.5)
+        local okR, data = pcall(readfile, config.fullPath)
+        if okR and type(data) == "string" then
+            local tail = data:sub(-64)
+            if data:sub(1, 7) ~= "<roblox" or not tail:find("</roblox>", 1, true) then
+                return false, "File tidak lengkap (" .. tostring(#data) .. " byte). appendfile executor bermasalah, coba lagi"
+            end
         end
     end
 
