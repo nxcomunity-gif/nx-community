@@ -946,6 +946,7 @@ local Window = WindUI:CreateWindow({
     Theme = "NXRed",
     SideBarWidth = 190,
     HideSearchBar = true,
+    ToggleKey = Enum.KeyCode.RightControl, -- PC: tekan Right Ctrl untuk buka/tutup
     Background = BG_ASSET ~= "" and BG_ASSET or nil,
     BackgroundImageTransparency = BG_TRANSPARENCY,
     Resizable = true,                    -- tarik pojok kanan bawah untuk ubah ukuran
@@ -953,15 +954,71 @@ local Window = WindUI:CreateWindow({
     MaxSize = Vector2.new(1100, 720),    -- paling besar
 })
 
+-- Tombol bawaan WindUI dimatikan, diganti tombol NX sendiri (selalu muncul, PC & HP)
 pcall(function()
-    Window:EditOpenButton({
-        Title = "NX Community",
-        Icon = "map",
-        CornerRadius = UDim.new(0, 12),
-        StrokeThickness = 2,
-        Color = ColorSequence.new(Color3.fromHex("#dc2626"), Color3.fromHex("#0b0b0d")),
-        Draggable = true,
-    })
+    Window:EditOpenButton({ Enabled = false })
+end)
+
+------------------------------------------------------------------
+-- Tombol NX melayang: klik = buka / tutup UI (bisa digeser)
+------------------------------------------------------------------
+local NXButtonGui = Instance.new("ScreenGui")
+NXButtonGui.Name = "NXCommunityToggle"
+NXButtonGui.ResetOnSpawn = false
+NXButtonGui.DisplayOrder = 999
+NXButtonGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+if UiParent:FindFirstChild("NXCommunityToggle") then UiParent.NXCommunityToggle:Destroy() end
+NXButtonGui.Parent = UiParent
+
+local NXBtn = Instance.new("TextButton")
+NXBtn.AnchorPoint = Vector2.new(0.5, 0.5)
+NXBtn.Size = UDim2.fromOffset(48, 48)
+NXBtn.Position = UDim2.new(0, 40, 0.5, 0)
+NXBtn.BackgroundColor3 = Color3.fromHex("#0b0b0d")
+NXBtn.AutoButtonColor = false
+NXBtn.Text = "NX"
+NXBtn.Font = Enum.Font.GothamBlack
+NXBtn.TextSize = 17
+NXBtn.TextColor3 = Color3.fromHex("#ef4444")
+NXBtn.Parent = NXButtonGui
+Instance.new("UICorner", NXBtn).CornerRadius = UDim.new(1, 0)
+local nxStroke = Instance.new("UIStroke", NXBtn)
+nxStroke.Color = Color3.fromHex("#dc2626")
+nxStroke.Thickness = 2
+nxStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+
+do
+    local dragging, dragStart, startPos, moved = false, nil, nil, false
+    NXBtn.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            dragging, moved = true, false
+            dragStart, startPos = input.Position, NXBtn.Position
+            local conn
+            conn = input.Changed:Connect(function()
+                if input.UserInputState == Enum.UserInputState.End then
+                    dragging = false
+                    conn:Disconnect()
+                end
+            end)
+        end
+    end)
+    UserInputService.InputChanged:Connect(function(input)
+        if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+            local d = input.Position - dragStart
+            if d.Magnitude > 5 then moved = true end
+            NXBtn.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
+        end
+    end)
+    NXBtn.Activated:Connect(function()
+        if moved then return end
+        pcall(function() Window:Toggle() end)
+    end)
+end
+
+pcall(function()
+    Window:OnDestroy(function()
+        if NXButtonGui then NXButtonGui:Destroy() end
+    end)
 end)
 
 local function notify(title, content, icon, duration)
@@ -998,24 +1055,19 @@ TabCopy:Paragraph({
 TabCopy:Section({ Title = "Map Copier Options" })
 
 local optSaveFull = true
-local optDecompile = false
+local optDecompile = true
 local optFileName = ""
 local currentFormat = ".rbxlx"
 
 TabCopy:Toggle({
-    Title = "Save Full Game",
-    Desc = "ON: semua map, UI, ReplicatedStorage & script. OFF: map saja (Workspace + Lighting)",
+    Title = "Save Full Game + Decompile Scripts",
+    Desc = "ON: semua isi game + isi LocalScript/ModuleScript. OFF: map saja (Workspace + Lighting)",
     Value = true,
     Default = true,
-    Callback = function(state) optSaveFull = state end,
-})
-
-TabCopy:Toggle({
-    Title = "Decompile Scripts",
-    Desc = "Baca isi LocalScript & ModuleScript (butuh decompile di executor)",
-    Value = false,
-    Default = false,
-    Callback = function(state) optDecompile = state end,
+    Callback = function(state)
+        optSaveFull = state
+        optDecompile = state
+    end,
 })
 
 TabCopy:Input({
