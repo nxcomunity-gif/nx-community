@@ -85,9 +85,15 @@ local function fixUtf8(str)
     return table.concat(out)
 end
 
+-- Karakter kontrol tidak boleh ada di XML (kecuali tab / enter)
+local function stripCtrl(c)
+    if c == "\t" or c == "\n" or c == "\r" then return c end
+    return ""
+end
+
 local function xmlEscape(str)
     str = fixUtf8(tostring(str or ""))
-    str = str:gsub("[%z\1-\8\11\12\14-\31]", "")
+    str = str:gsub("%c", stripCtrl)
     str = str:gsub("&", "&amp;")
     str = str:gsub("<", "&lt;")
     str = str:gsub(">", "&gt;")
@@ -98,7 +104,7 @@ end
 
 local function cdataEscape(str)
     str = fixUtf8(tostring(str or ""))
-    str = str:gsub("[%z\1-\8\11\12\14-\31]", "")
+    str = str:gsub("%c", stripCtrl)
     str = str:gsub("%]%]>", "]]]]><![CDATA[>")
     return str
 end
@@ -866,26 +872,34 @@ local function exportWithNXEngine(config, onProgress)
 
     local header = '<roblox xmlns:xmime="http://www.w3.org/2005/05/xmlmime" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://www.roblox.com/roblox.xsd" version="4">\n'
         .. '<Meta name="ExplicitAutoJoints">true</Meta>\n'
-        .. '<!-- NX Community | Map: ' .. xmlEscape(MAP_NAME):gsub("%-%-", "- -") .. ' | PlaceId: ' .. tostring(PLACE_ID) .. ' -->\n'
+        .. '<!-- NX Community | Map: ' .. (xmlEscape(MAP_NAME):gsub("%-", "_")) .. ' | PlaceId: ' .. tostring(PLACE_ID) .. ' -->\n'
         .. '<External>null</External>\n<External>nil</External>\n'
     local buf = {}
     local streaming = hasAppendFile
+    -- Semua potongan juga disimpan di memori, supaya kalau appendfile executor
+    -- bermasalah, file bisa ditulis ulang utuh sekali jalan.
+    local allParts = {}
+    local expectedLen = 0
 
     if streaming then
-        local okInit, initErr = pcall(writefile, config.fullPath, header)
-        if not okInit then
-            return false, "Gagal membuat file: " .. tostring(initErr)
-        end
-    else
-        table.insert(buf, header)
+        local okInit = pcall(writefile, config.fullPath, header)
+        if not okInit then streaming = false end
     end
+    allParts[1] = header
+    expectedLen = #header
 
     local function flush(force)
-        if not streaming then return end
         if force or #buf >= 1400 then
             if #buf > 0 then
-                appendfile(config.fullPath, table.concat(buf))
+                local chunk = table.concat(buf)
                 table.clear(buf)
+                allParts[#allParts + 1] = chunk
+                expectedLen += #chunk
+                if streaming then
+                    if not pcall(appendfile, config.fullPath, chunk) then
+                        streaming = false
+                    end
+                end
             end
         end
     end
@@ -984,28 +998,28 @@ local function exportWithNXEngine(config, onProgress)
     end
 
     table.insert(buf, '</roblox>\n')
+    flush(true)
 
-    if streaming then
-        local okEnd, endErr = pcall(flush, true)
-        if not okEnd then
-            return false, "Gagal menulis akhir file: " .. tostring(endErr)
-        end
-    else
-        local okWrite, writeErr = pcall(writefile, config.fullPath, table.concat(buf))
+    local function fileOK()
+        if type(readfile) ~= "function" then return true end
+        local okR, data = pcall(readfile, config.fullPath)
+        if not okR or type(data) ~= "string" then return false end
+        return #data == expectedLen
+            and data:sub(1, 7) == "<roblox"
+            and data:sub(-12):find("</roblox>", 1, true) ~= nil
+    end
+
+    task.wait(0.3)
+    if not streaming or not fileOK() then
+        -- Tulis ulang sekali jalan
+        if onProgress then onProgress("Menulis ulang file (mode aman)...", 99) end
+        local okWrite, writeErr = pcall(writefile, config.fullPath, table.concat(allParts))
         if not okWrite then
             return false, "Gagal writefile: " .. tostring(writeErr)
         end
-    end
-
-    -- Cek file benar-benar lengkap (awal <roblox, akhir </roblox>)
-    if type(readfile) == "function" then
-        task.wait(0.5)
-        local okR, data = pcall(readfile, config.fullPath)
-        if okR and type(data) == "string" then
-            local tail = data:sub(-64)
-            if data:sub(1, 7) ~= "<roblox" or not tail:find("</roblox>", 1, true) then
-                return false, "File tidak lengkap (" .. tostring(#data) .. " byte). appendfile executor bermasalah, coba lagi"
-            end
+        task.wait(0.3)
+        if not fileOK() then
+            return false, "File tidak lengkap setelah ditulis ulang (executor bermasalah)"
         end
     end
 
