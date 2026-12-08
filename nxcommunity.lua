@@ -4624,7 +4624,7 @@ TabBypass:Paragraph({
     Desc = "1. Berdiri di Basecamp (BC), nyalakan Bypass V2.\n"
         .. "2. Nyalakan Bypass Streaming (V2 otomatis ikut ON).\n"
         .. "3. Jalan / naik sampai Puncak (Summit), semua jalur ikut ke-render.\n"
-        .. "4. Sudah di Puncak? MATIKAN dua-duanya, lalu Copy Map.\n"
+        .. "4. Sudah di Puncak? Tekan 'Matikan Semua Bypass', lalu Copy Map.\n"
         .. "Catatan: cuma buat render, bukan auto summit.",
 })
 
@@ -4806,19 +4806,7 @@ toggleStreamObj = TabBypass:Toggle({
     end,
 })
 
-TabBypass:Button({
-    Title = "Matikan Semua (Sudah di Puncak)",
-    Desc = "Matikan Bypass V2 + Streaming sekaligus",
-    Icon = "power",
-    Callback = function()
-        if bypassV2On then
-            if toggleV2Obj then syncing = true pcall(function() toggleV2Obj:Set(false, false) end) syncing = false end
-            setBypassV2(false)
-        end
-    end,
-})
-
-TabBypass:Toggle({
+local toggleCacheObj = TabBypass:Toggle({
     Title = "Cache Streaming (Simpan yang Hilang)",
     Desc = "Bagian map yang hilang karena jauh tetap disimpan & ikut ke file copy",
     Value = NXCache.enabled,
@@ -4908,6 +4896,29 @@ TabBypass:Button({
         NXCache.clear()
         refreshBypassStatus()
         notify("Cache", "Cache streaming dikosongkan", "trash-2", 2)
+    end,
+})
+
+TabBypass:Button({
+    Title = "Matikan Semua Bypass (Sudah di Puncak)",
+    Desc = "Matikan V2 + Streaming + Scan Grid + Cache. Isi cache tetap disimpan buat Copy Map",
+    Icon = "power",
+    Callback = function()
+        gridScanning = false
+        if bypassV2On or streamingOn then
+            syncing = true
+            pcall(function() toggleV2Obj:Set(false, false) end)
+            pcall(function() toggleStreamObj:Set(false, false) end)
+            syncing = false
+            setBypassV2(false)
+            streamingOn = false
+        end
+        if NXCache.enabled then
+            NXCache.setEnabled(false)
+            pcall(function() toggleCacheObj:Set(false, false) end)
+        end
+        refreshBypassStatus()
+        notify("Bypass OFF", "Semua bypass mati. Cache: " .. NXCache.count .. " bagian siap ikut Copy Map", "power", 5)
     end,
 })
 
