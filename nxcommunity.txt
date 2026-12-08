@@ -795,8 +795,26 @@ local function exportWithNXEngine(config, onProgress)
         })
     end
 
+    -- Banyak obby taruh obstacle lokal (dibuat LocalScript) di dalam Camera.
+    -- Camera tidak disimpan, tapi isinya dipindah ke Workspace di file.
+    local function addCameraObjects()
+        local cam = workspace.CurrentCamera
+        local wsTarget = targets[#targets]
+        if not cam or not wsTarget or wsTarget.service ~= workspace then return end
+        local okCh, children = pcall(function() return cam:GetChildren() end)
+        if not okCh or not children then return end
+        for _, child in ipairs(children) do
+            if (child:IsA("BasePart") or child:IsA("Model") or child:IsA("Folder"))
+                and not shouldSkipInstance(child, true) then
+                table.insert(wsTarget.children, child)
+                registerTree(child, false)
+            end
+        end
+    end
+
     if config.saveAll then
         addTarget(workspace, "Workspace", true)
+        addCameraObjects()
         addTarget(Lighting, "Lighting", false)
         addTarget(ReplicatedStorage, "ReplicatedStorage", false)
         addTarget(ReplicatedFirst, "ReplicatedFirst", false)
@@ -809,7 +827,10 @@ local function exportWithNXEngine(config, onProgress)
         addTarget(SoundService, "SoundService", false)
         addTarget(Teams, "Teams", false)
     else
-        if config.ws then addTarget(workspace, "Workspace", true) end
+        if config.ws then
+            addTarget(workspace, "Workspace", true)
+            addCameraObjects()
+        end
         if config.lighting then addTarget(Lighting, "Lighting", false) end
         if config.rs then addTarget(ReplicatedStorage, "ReplicatedStorage", false) end
         if config.sg then addTarget(StarterGui, "StarterGui", false) end
