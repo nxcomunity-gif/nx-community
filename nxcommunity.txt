@@ -4633,6 +4633,78 @@ TabCopy:Button({
 })
 
 ------------------------------------------------------------------
+-- Cek Objek (diagnosa kenapa obstacle tidak ikut kesimpan)
+------------------------------------------------------------------
+do
+    TabCopy:Section({ Title = "Cek Obstacle" })
+    local CekPara = TabCopy:Paragraph({
+        Title = "Cek Objek di Dekat Saya",
+        Desc = "Berdiri di samping obstacle yang tidak ikut kesimpan, lalu tekan tombol di bawah. Hasilnya otomatis ke-copy, kirim ke admin.",
+    })
+    TabCopy:Button({
+        Title = "Cek Objek di Dekat Saya",
+        Desc = "Daftar part dalam radius 30 stud + apakah ikut kesimpan",
+        Icon = "search",
+        Callback = function()
+            local lp = Players.LocalPlayer
+            local char = lp.Character
+            local hrp = char and char:FindFirstChild("HumanoidRootPart")
+            if not hrp then
+                notify("Cek", "Karakter belum ada", "x", 3)
+                return
+            end
+            local params = OverlapParams.new()
+            params.FilterType = Enum.RaycastFilterType.Exclude
+            params.FilterDescendantsInstances = { char }
+            local ok, parts = pcall(function()
+                return workspace:GetPartBoundsInRadius(hrp.Position, 30, params)
+            end)
+            if not ok or type(parts) ~= "table" then
+                setDesc(CekPara, "Gagal cek: " .. tostring(parts))
+                return
+            end
+            table.sort(parts, function(a, b)
+                return (a.Position - hrp.Position).Magnitude < (b.Position - hrp.Position).Magnitude
+            end)
+            local lines = {
+                "Map: " .. MAP_NAME .. " (" .. tostring(PLACE_ID) .. ")",
+                "Streaming: " .. tostring(workspace.StreamingEnabled) .. " | hidden: " .. mark(gethiddenFn ~= nil),
+            }
+            local cam = workspace.CurrentCamera
+            for i = 1, math.min(#parts, 15) do
+                local pt = parts[i]
+                local where = "WS"
+                if cam and pt:IsDescendantOf(cam) then where = "CAM" end
+                local extra = ""
+                if pt:IsA("PartOperation") then
+                    extra = " union"
+                elseif pt:IsA("MeshPart") then
+                    extra = " mesh"
+                end
+                local mdl = pt:FindFirstAncestorOfClass("Model")
+                local okA, arch = pcall(function() return pt.Archivable end)
+                lines[#lines + 1] = string.format("%d. %s [%s%s] %s%s %dst anch:%s",
+                    i, pt:GetFullName(), pt.ClassName, extra, where,
+                    (okA and arch == false) and " noArch" or "",
+                    math.floor((pt.Position - hrp.Position).Magnitude),
+                    tostring(pt.Anchored))
+                if mdl and i <= 3 then
+                    local okM, mode = pcall(function() return mdl.ModelStreamingMode end)
+                    if okM then lines[#lines] = lines[#lines] .. " mode:" .. tostring(mode.Name) end
+                end
+            end
+            if #parts == 0 then lines[#lines + 1] = "Tidak ada part dalam 30 stud" end
+            local txt = table.concat(lines, "\n")
+            setDesc(CekPara, txt)
+            if type(setclipboard) == "function" then
+                pcall(setclipboard, txt)
+                notify("Cek", "Hasil ke-copy, paste ke chat", "check", 4)
+            end
+        end,
+    })
+end
+
+------------------------------------------------------------------
 -- Bagian Bypass Render (V2 + Streaming) di tab Copy Map
 ------------------------------------------------------------------
 local LocalPlayer = Players.LocalPlayer
