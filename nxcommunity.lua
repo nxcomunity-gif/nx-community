@@ -998,17 +998,28 @@ do
         return ok and n or "?"
     end
 
-    local function resolvePath(path)
+    -- Cari parent dari path; kalau foldernya sudah dihapus game, buat Folder pengganti.
+    local function resolvePath(path, created)
         local cur = game
+        local first = true
         for seg in tostring(path):gmatch("[^%.]+") do
-            cur = cur:FindFirstChild(seg)
-            if not cur then return nil end
+            local nxt = cur:FindFirstChild(seg)
+            if not nxt then
+                if first or cur == game then return nil end
+                local f = Instance.new("Folder")
+                f.Name = seg
+                f.Parent = cur
+                if created then created[#created + 1] = f end
+                nxt = f
+            end
+            cur = nxt
+            first = false
         end
         return cur
     end
 
     local function eligible(inst)
-        if not (inst:IsA("BasePart") or inst:IsA("Model")) then return false end
+        if not (inst:IsA("BasePart") or inst:IsA("Model") or inst:IsA("Folder")) then return false end
         if inst:IsA("Terrain") or inst.Name == "NX_BasecampClone" then return false end
         for _, pl in ipairs(Players:GetPlayers()) do
             local ch = pl.Character
@@ -1067,7 +1078,7 @@ do
         for _, e in pairs(entries) do
             local parent = e.parent
             if not parent or (parent ~= workspace and not parent:IsDescendantOf(game)) then
-                parent = resolvePath(e.parentPath)
+                parent = resolvePath(e.parentPath, inserted)
             end
             if parent then
                 local pPath = fullName(parent)
@@ -1075,7 +1086,7 @@ do
                 if not lk then
                     lk = {}
                     for _, c in ipairs(parent:GetChildren()) do
-                        if c:IsA("BasePart") or c:IsA("Model") then
+                        if c:IsA("BasePart") or c:IsA("Model") or c:IsA("Folder") then
                             lk[keyOf(c, pPath)] = true
                         end
                     end
