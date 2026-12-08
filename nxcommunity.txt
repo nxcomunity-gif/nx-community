@@ -4655,7 +4655,11 @@ do
             end
             local params = OverlapParams.new()
             params.FilterType = Enum.RaycastFilterType.Exclude
-            params.FilterDescendantsInstances = { char }
+            local ignore = {}
+            for _, pl in ipairs(Players:GetPlayers()) do
+                if pl.Character then ignore[#ignore + 1] = pl.Character end
+            end
+            params.FilterDescendantsInstances = ignore
             local ok, parts = pcall(function()
                 return workspace:GetPartBoundsInRadius(hrp.Position, 30, params)
             end)
@@ -4663,6 +4667,18 @@ do
                 setDesc(CekPara, "Gagal cek: " .. tostring(parts))
                 return
             end
+            -- buang juga avatar/NPC (model yang punya Humanoid)
+            local filtered = {}
+            for _, pt in ipairs(parts) do
+                local m = pt:FindFirstAncestorOfClass("Model")
+                local isAvatar = false
+                while m do
+                    if m:FindFirstChildOfClass("Humanoid") then isAvatar = true break end
+                    m = m:FindFirstAncestorOfClass("Model")
+                end
+                if not isAvatar then filtered[#filtered + 1] = pt end
+            end
+            parts = filtered
             table.sort(parts, function(a, b)
                 return (a.Position - hrp.Position).Magnitude < (b.Position - hrp.Position).Magnitude
             end)
