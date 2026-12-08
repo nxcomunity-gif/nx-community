@@ -1136,10 +1136,10 @@ TabCopy:Button({
 })
 
 ------------------------------------------------------------------
--- TAB: Bypass Render (V2 + Streaming)
+-- Bagian Bypass Render (V2 + Streaming) di tab Copy Map
 ------------------------------------------------------------------
 local LocalPlayer = Players.LocalPlayer
-local TabBypass = Window:Tab({ Title = "Bypass Render", Icon = "shield" })
+local TabBypass = TabCopy -- digabung ke tab Copy Map
 
 TabBypass:Section({ Title = "Bypass Render" })
 
@@ -1159,7 +1159,7 @@ local bcClone = nil
 local pathPoints = {}
 local toggleV2Obj, toggleStreamObj
 local syncing = false
-local POINT_GAP = 120 -- jarak antar titik render (stud)
+local POINT_GAP = 150 -- jarak antar titik render (stud), makin besar makin ringan
 
 local BypassStatus = TabBypass:Paragraph({
     Title = "Status Bypass",
@@ -1292,9 +1292,9 @@ setStreaming = function(state)
                 for i = 1, #pathPoints do
                     if not streamingOn then break end
                     streamAround(pathPoints[i])
-                    task.wait(0.25)
+                    task.wait(0.5)
                 end
-                task.wait(1)
+                task.wait(2)
             end
         end)
         notify("Streaming ON", "Jalur BC -> Puncak akan tetap ke-render", "radio", 3)
