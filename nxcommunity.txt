@@ -4766,6 +4766,422 @@ TabImport:Button({
 })
 
 ------------------------------------------------------------------
+-- TAB: Fly
+-- Logic diambil dari FIQQZR7 Fly, ditambah mode CFrame supaya tetap
+-- bisa terbang di map yang menghapus BodyVelocity/BodyGyro (anti-fly).
+------------------------------------------------------------------
+do
+local RunService = game:GetService("RunService")
+local LP = Players.LocalPlayer
+
+local TabFly = Window:Tab({ Title = "Fly", Icon = "plane" })
+
+local fly = {
+    on = false,
+    speed = 50,
+    mode = "Auto",        -- "Auto" | "Velocity" | "CFrame"
+    activeMode = nil,     -- mode yang sedang jalan
+    noclip = true,
+    conn = nil,
+    noclipConn = nil,
+    gyro = nil,
+    vel = nil,
+    vertical = 0,         -- +1 naik, -1 turun (tombol / keyboard)
+    keys = { w = false, a = false, s = false, d = false, up = false, down = false },
+    mobileGui = nil,
+}
+
+local FlyStatus -- paragraph, diisi di bawah
+
+local function getChar() return LP.Character end
+local function getRoot()
+    local c = getChar()
+    return c and (c:FindFirstChild("HumanoidRootPart") or c:FindFirstChild("UpperTorso") or c:FindFirstChild("Torso"))
+end
+local function getHum()
+    local c = getChar()
+    return c and c:FindFirstChildOfClass("Humanoid")
+end
+
+-- ControlModule: baca joystick mobile + WASD sekaligus
+local controlModule
+pcall(function()
+    local ps = LP:WaitForChild("PlayerScripts", 5)
+    local pm = ps and ps:WaitForChild("PlayerModule", 5)
+    if pm then
+        controlModule = require(pm:WaitForChild("ControlModule", 5))
+    end
+end)
+
+local function getMoveVector()
+    local mv = Vector3.zero
+    if controlModule then
+        local ok, v = pcall(function() return controlModule:GetMoveVector() end)
+        if ok and typeof(v) == "Vector3" then mv = v end
+    end
+    if mv.Magnitude < 0.01 then
+        local k = fly.keys
+        mv = Vector3.new((k.d and 1 or 0) - (k.a and 1 or 0), 0, (k.s and 1 or 0) - (k.w and 1 or 0))
+    end
+    return mv
+end
+
+local function getVertical()
+    local v = fly.vertical
+    if fly.keys.up then v = v + 1 end
+    if fly.keys.down then v = v - 1 end
+    return math.clamp(v, -1, 1)
+end
+
+local function setStatus()
+    if not FlyStatus then return end
+    local txt = "Fly: " .. (fly.on and "ON" or "OFF")
+        .. "\nMode: " .. (fly.on and tostring(fly.activeMode) or fly.mode)
+        .. "\nNoclip: " .. ((fly.on and fly.noclip) and "ON" or "OFF")
+        .. "\nSpeed: " .. fly.speed
+    setDesc(FlyStatus, txt)
+end
+
+local function clearMovers()
+    if fly.gyro then pcall(function() fly.gyro:Destroy() end) fly.gyro = nil end
+    if fly.vel then pcall(function() fly.vel:Destroy() end) fly.vel = nil end
+end
+
+local function noclipStart()
+    if fly.noclipConn then fly.noclipConn:Disconnect() end
+    fly.noclipConn = RunService.Stepped:Connect(function()
+        if not fly.on or not fly.noclip then return end
+        local c = getChar()
+        if not c then return end
+        for _, p in ipairs(c:GetDescendants()) do
+            if p:IsA("BasePart") and p.CanCollide then p.CanCollide = false end
+        end
+    end)
+end
+
+local function noclipStop()
+    if fly.noclipConn then fly.noclipConn:Disconnect() fly.noclipConn = nil end
+    local c = getChar()
+    local root = getRoot()
+    if c then
+        for _, p in ipairs(c:GetDescendants()) do
+            if p:IsA("BasePart") and (p == root or p.Name == "Torso" or p.Name == "UpperTorso" or p.Name == "LowerTorso" or p.Name == "Head") then
+                p.CanCollide = true
+            end
+        end
+    end
+end
+
+local function makeMovers(root)
+    clearMovers()
+    local ok = pcall(function()
+        local g = Instance.new("BodyGyro")
+        g.Name = "NX_FlyGyro"
+        g.P = 9e4
+        g.MaxTorque = Vector3.new(9e9, 9e9, 9e9)
+        g.CFrame = root.CFrame
+        g.Parent = root
+        local v = Instance.new("BodyVelocity")
+        v.Name = "NX_FlyVel"
+        v.Velocity = Vector3.zero
+        v.MaxForce = Vector3.new(9e9, 9e9, 9e9)
+        v.Parent = root
+        fly.gyro, fly.vel = g, v
+    end)
+    return ok and fly.gyro ~= nil and fly.vel ~= nil
+end
+
+local function switchToCFrame(reason)
+    if fly.activeMode == "CFrame" then return end
+    clearMovers()
+    fly.activeMode = "CFrame"
+    setStatus()
+    if reason then notify("Fly", "Pindah ke mode CFrame (" .. reason .. ")", "plane", 3) end
+end
+
+local currentVel = Vector3.zero
+
+local function stopFly()
+    fly.on = false
+    if fly.conn then fly.conn:Disconnect() fly.conn = nil end
+    clearMovers()
+    noclipStop()
+    local hum = getHum()
+    if hum then pcall(function() hum.PlatformStand = false end) end
+    local root = getRoot()
+    if root then pcall(function() root.AssemblyLinearVelocity = Vector3.zero end) end
+    if fly.mobileGui then fly.mobileGui.Enabled = false end
+    fly.vertical = 0
+    setStatus()
+end
+
+local function startFly()
+    local root, hum = getRoot(), getHum()
+    if not root or not hum then
+        notify("Fly", "Karakter belum ada", "x", 3)
+        return false
+    end
+    if fly.conn then fly.conn:Disconnect() end
+    currentVel = Vector3.zero
+
+    if fly.mode == "CFrame" then
+        fly.activeMode = "CFrame"
+    elseif makeMovers(root) then
+        fly.activeMode = "Velocity"
+    else
+        fly.activeMode = "CFrame"
+    end
+
+    pcall(function() hum.PlatformStand = true end)
+    fly.on = true
+    noclipStart()
+    if fly.mobileGui then fly.mobileGui.Enabled = true end
+    setStatus()
+
+    fly.conn = RunService.Heartbeat:Connect(function(dt)
+        if not fly.on then return end
+        local r, h = getRoot(), getHum()
+        local cam = workspace.CurrentCamera
+        if not r or not h or not cam then return end
+
+        -- Beberapa map mengembalikan PlatformStand / state
+        if not h.PlatformStand then pcall(function() h.PlatformStand = true end) end
+
+        local mv = getMoveVector()
+        local camCF = cam.CFrame
+        local dir = camCF.LookVector * -mv.Z + camCF.RightVector * mv.X + Vector3.new(0, getVertical(), 0)
+        if dir.Magnitude > 1 then dir = dir.Unit end
+        local target = dir * fly.speed
+        currentVel = currentVel:Lerp(target, math.clamp(dt * 12, 0, 1))
+
+        local look = camCF.LookVector
+
+        if fly.activeMode == "Velocity" then
+            -- Anti-fly menghapus mover? (mode Auto -> pindah CFrame)
+            if not (fly.vel and fly.vel.Parent == r and fly.gyro and fly.gyro.Parent == r) then
+                if fly.mode == "Auto" then
+                    switchToCFrame("mover dihapus map")
+                else
+                    if not makeMovers(r) then switchToCFrame("mover diblokir") end
+                end
+                return
+            end
+            fly.vel.Velocity = currentVel
+            fly.gyro.CFrame = CFrame.new(r.Position, r.Position + look)
+        else
+            -- Mode CFrame: geser posisi langsung, netralkan gravitasi
+            pcall(function()
+                r.AssemblyLinearVelocity = Vector3.zero
+                r.AssemblyAngularVelocity = Vector3.zero
+                local pos = r.Position + currentVel * dt
+                local flat = Vector3.new(look.X, 0, look.Z)
+                if flat.Magnitude < 0.01 then flat = r.CFrame.LookVector * Vector3.new(1, 0, 1) end
+                if flat.Magnitude < 0.01 then flat = Vector3.new(0, 0, -1) end
+                r.CFrame = CFrame.new(pos, pos + flat.Unit)
+            end)
+        end
+    end)
+    return true
+end
+
+-- Keyboard (PC): WASD dari ControlModule, naik/turun pakai Space / E dan LeftCtrl / Q
+local inputConns = {}
+inputConns[#inputConns + 1] = UserInputService.InputBegan:Connect(function(input, gp)
+    if gp then return end
+    local kc = input.KeyCode
+    if kc == Enum.KeyCode.W then fly.keys.w = true
+    elseif kc == Enum.KeyCode.A then fly.keys.a = true
+    elseif kc == Enum.KeyCode.S then fly.keys.s = true
+    elseif kc == Enum.KeyCode.D then fly.keys.d = true
+    elseif kc == Enum.KeyCode.Space or kc == Enum.KeyCode.E then fly.keys.up = true
+    elseif kc == Enum.KeyCode.LeftControl or kc == Enum.KeyCode.Q then fly.keys.down = true end
+end)
+inputConns[#inputConns + 1] = UserInputService.InputEnded:Connect(function(input)
+    local kc = input.KeyCode
+    if kc == Enum.KeyCode.W then fly.keys.w = false
+    elseif kc == Enum.KeyCode.A then fly.keys.a = false
+    elseif kc == Enum.KeyCode.S then fly.keys.s = false
+    elseif kc == Enum.KeyCode.D then fly.keys.d = false
+    elseif kc == Enum.KeyCode.Space or kc == Enum.KeyCode.E then fly.keys.up = false
+    elseif kc == Enum.KeyCode.LeftControl or kc == Enum.KeyCode.Q then fly.keys.down = false end
+end)
+
+-- Mobile: gerak pakai joystick bawaan, cuma tombol NAIK / TURUN
+if UserInputService.TouchEnabled then
+    pcall(function()
+        local old = UiParent:FindFirstChild("NX_FlyMobile")
+        if old then old:Destroy() end
+        local sg = Instance.new("ScreenGui")
+        sg.Name = "NX_FlyMobile"
+        sg.ResetOnSpawn = false
+        sg.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+        sg.Enabled = false
+        sg.Parent = UiParent
+
+        local holder = Instance.new("Frame")
+        holder.Size = UDim2.new(0, 80, 0, 110)
+        holder.Position = UDim2.new(1, -95, 0.5, -55)
+        holder.BackgroundTransparency = 1
+        holder.Parent = sg
+
+        local function mkBtn(text, y, dirVal)
+            local b = Instance.new("TextButton")
+            b.Size = UDim2.new(1, 0, 0, 50)
+            b.Position = UDim2.new(0, 0, 0, y)
+            b.BackgroundColor3 = Color3.fromRGB(180, 30, 50)
+            b.BackgroundTransparency = 0.15
+            b.Text = text
+            b.TextColor3 = Color3.new(1, 1, 1)
+            b.Font = Enum.Font.GothamBold
+            b.TextSize = 13
+            b.AutoButtonColor = true
+            b.Parent = holder
+            Instance.new("UICorner", b).CornerRadius = UDim.new(0, 12)
+            local st = Instance.new("UIStroke", b)
+            st.Color = Color3.fromRGB(255, 60, 80)
+            st.Thickness = 1.5
+            b.InputBegan:Connect(function(i)
+                if i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseButton1 then
+                    fly.vertical = dirVal
+                end
+            end)
+            b.InputEnded:Connect(function(i)
+                if i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseButton1 then
+                    if fly.vertical == dirVal then fly.vertical = 0 end
+                end
+            end)
+        end
+        mkBtn("▲ NAIK", 0, 1)
+        mkBtn("▼ TURUN", 58, -1)
+        fly.mobileGui = sg
+    end)
+end
+
+-- ---------- UI ----------
+TabFly:Section({ Title = "Fly" })
+
+TabFly:Paragraph({
+    Title = "Kontrol",
+    Desc = "PC: WASD gerak, Space/E naik, Ctrl/Q turun. Tombol F = on/off fly.\n"
+        .. "HP: joystick bawaan untuk gerak, tombol NAIK/TURUN di kanan layar.\n"
+        .. "Arah terbang ikut kamera.",
+})
+
+FlyStatus = TabFly:Paragraph({ Title = "Status Fly", Desc = "" })
+
+local syncingFly = false
+local FlyToggle
+FlyToggle = TabFly:Toggle({
+    Title = "Fly",
+    Desc = "Terbang + noclip",
+    Value = false,
+    Callback = function(v)
+        if syncingFly then return end
+        if v then
+            if not startFly() then
+                syncingFly = true
+                pcall(function() FlyToggle:Set(false, false) end)
+                syncingFly = false
+            end
+        else
+            stopFly()
+        end
+    end,
+})
+
+local function setFlyToggle(v)
+    syncingFly = true
+    pcall(function() FlyToggle:Set(v, false) end)
+    syncingFly = false
+end
+
+TabFly:Slider({
+    Title = "Fly Speed",
+    Desc = "Kecepatan terbang (maks 500)",
+    Step = 5,
+    Value = { Min = 10, Max = 500, Default = 50 },
+    Callback = function(v)
+        fly.speed = tonumber(v) or fly.speed
+        setStatus()
+    end,
+})
+
+TabFly:Dropdown({
+    Title = "Mode Fly",
+    Desc = "Auto = Velocity, pindah ke CFrame kalau map blokir",
+    Values = { "Auto", "Velocity", "CFrame" },
+    Value = "Auto",
+    Callback = function(v)
+        fly.mode = v
+        if fly.on then
+            stopFly()
+            startFly()
+        end
+        setStatus()
+    end,
+})
+
+TabFly:Toggle({
+    Title = "Noclip saat Fly",
+    Desc = "Tembus tembok waktu terbang",
+    Value = true,
+    Callback = function(v)
+        fly.noclip = v
+        if not v and fly.on then
+            local c = getChar()
+            if c then
+                for _, p in ipairs(c:GetDescendants()) do
+                    if p:IsA("BasePart") and (p.Name == "HumanoidRootPart" or p.Name:find("Torso") or p.Name == "Head") then
+                        p.CanCollide = true
+                    end
+                end
+            end
+        end
+        setStatus()
+    end,
+})
+
+TabFly:Paragraph({
+    Title = "Kalau tidak bisa terbang",
+    Desc = "Pilih Mode Fly = CFrame. Mode ini tidak pakai BodyVelocity/BodyGyro, "
+        .. "jadi tetap jalan di map yang anti-fly / menghapus mover.\n"
+        .. "Kalau kamu malah ke-kick/teleport balik, berarti map punya anti-cheat server.",
+})
+
+-- Tombol F: toggle fly
+inputConns[#inputConns + 1] = UserInputService.InputBegan:Connect(function(input, gp)
+    if gp then return end
+    if input.KeyCode == Enum.KeyCode.F then
+        if fly.on then
+            stopFly()
+            setFlyToggle(false)
+        else
+            if startFly() then setFlyToggle(true) end
+        end
+    end
+end)
+
+-- Respawn: matikan fly supaya tidak nyangkut
+inputConns[#inputConns + 1] = LP.CharacterAdded:Connect(function()
+    if fly.on then
+        stopFly()
+        setFlyToggle(false)
+        notify("Fly", "Respawn, fly dimatikan", "plane", 3)
+    end
+end)
+
+setStatus()
+
+pcall(function()
+    Window:OnDestroy(function()
+        stopFly()
+        for _, c in ipairs(inputConns) do pcall(function() c:Disconnect() end) end
+        if fly.mobileGui then pcall(function() fly.mobileGui:Destroy() end) end
+    end)
+end)
+end
+
+------------------------------------------------------------------
 -- TAB: Info
 ------------------------------------------------------------------
 local TabInfo = Window:Tab({ Title = "Info", Icon = "info" })
