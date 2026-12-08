@@ -931,8 +931,10 @@ pcall(function()
     })
 end)
 
--- Gambar background (logo NX). Isi kalau sudah upload: "rbxassetid://ID_GAMBAR"
-local BG_ASSET = ""
+-- Gambar background window.
+-- Bisa link gambar (https://...jpg/png) atau "rbxassetid://ID_GAMBAR". Kosongkan = tanpa background.
+local BG_ASSET = "https://raw.githubusercontent.com/nxcomunity-gif/nx-community/claude/gifted-gauss-99w2t3/assets/nx-bg.jpg"
+local BG_TRANSPARENCY = 0.45 -- 0 = jelas, 1 = hilang
 
 local Window = WindUI:CreateWindow({
     Title = "NX COMMUNITY",
@@ -945,6 +947,10 @@ local Window = WindUI:CreateWindow({
     SideBarWidth = 190,
     HideSearchBar = true,
     Background = BG_ASSET ~= "" and BG_ASSET or nil,
+    BackgroundImageTransparency = BG_TRANSPARENCY,
+    Resizable = true,                    -- tarik pojok kanan bawah untuk ubah ukuran
+    MinSize = Vector2.new(380, 260),     -- paling kecil
+    MaxSize = Vector2.new(1100, 720),    -- paling besar
 })
 
 pcall(function()
@@ -1143,6 +1149,64 @@ TabInfo:Section({ Title = "Tentang" })
 TabInfo:Paragraph({
     Title = "NX Community",
     Desc = "Map Copier v1.0\nFile hasil copy ada di folder workspace executor kamu.",
+})
+
+------------------------------------------------------------------
+-- TAB: Pengaturan (ukuran UI & background)
+------------------------------------------------------------------
+local TabSet = Window:Tab({ Title = "Pengaturan", Icon = "settings" })
+TabSet:Section({ Title = "Tampilan" })
+
+TabSet:Slider({
+    Title = "Ukuran UI (%)",
+    Desc = "Perkecil / perbesar seluruh UI. Bisa juga tarik pojok kanan bawah window.",
+    Step = 5,
+    Value = { Min = 50, Max = 150, Default = 100 },
+    Callback = function(v)
+        local n = tonumber(v)
+        if n then pcall(function() Window:SetUIScale(n / 100) end) end
+    end,
+})
+
+TabSet:Slider({
+    Title = "Transparansi Background (%)",
+    Desc = "0 = foto jelas, 100 = foto hilang",
+    Step = 5,
+    Value = { Min = 0, Max = 100, Default = math.floor(BG_TRANSPARENCY * 100 + 0.5) },
+    Callback = function(v)
+        local n = tonumber(v)
+        if n then pcall(function() Window:SetBackgroundImageTransparency(n / 100) end) end
+    end,
+})
+
+TabSet:Button({
+    Title = "Ukuran Kecil",
+    Desc = "Window 400 x 290",
+    Icon = "minimize-2",
+    Callback = function()
+        pcall(function() Window:SetSize(UDim2.fromOffset(400, 290)) end)
+    end,
+})
+
+TabSet:Button({
+    Title = "Ukuran Lebar",
+    Desc = "Window 760 x 480",
+    Icon = "maximize-2",
+    Callback = function()
+        pcall(function() Window:SetSize(UDim2.fromOffset(760, 480)) end)
+    end,
+})
+
+TabSet:Button({
+    Title = "Ukuran Normal",
+    Desc = "Window 560 x 400",
+    Icon = "rotate-ccw",
+    Callback = function()
+        pcall(function()
+            Window:SetSize(UDim2.fromOffset(560, 400))
+            Window:SetUIScale(1)
+        end)
+    end,
 })
 
 ------------------------------------------------------------------
