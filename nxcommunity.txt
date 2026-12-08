@@ -933,7 +933,7 @@ end)
 
 -- Gambar background window.
 -- Bisa link gambar (https://...jpg/png) atau "rbxassetid://ID_GAMBAR". Kosongkan = tanpa background.
-local BG_ASSET = "https://raw.githubusercontent.com/nxcomunity-gif/nx-community/claude/gifted-gauss-99w2t3/assets/nx-bg.jpg"
+local BG_ASSET = "https://raw.githubusercontent.com/nxcomunity-gif/nx-community/claude/gifted-gauss-99w2t3/assets/nx-bg2.jpg"
 local BG_TRANSPARENCY = 0.45 -- 0 = jelas, 1 = hilang
 
 local Window = WindUI:CreateWindow({
