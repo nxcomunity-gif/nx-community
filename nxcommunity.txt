@@ -60,952 +60,8 @@ do
     end
 end
 
--- Logo: kosongkan untuk pakai logo teks "NX".
--- Kalau sudah upload logo NX Community ke Roblox, isi: "rbxassetid://ID_LOGO"
-local LOGO_ASSET = ""
-
-local connections = {}
-local isDestroyed = false
-
-local function trackConn(conn)
-    table.insert(connections, conn)
-    return conn
-end
-
-local function cleanupAll()
-    if isDestroyed then return end
-    isDestroyed = true
-    for _, conn in ipairs(connections) do
-        pcall(function() conn:Disconnect() end)
-    end
-    table.clear(connections)
-end
-
--- Tema merah hitam
-local C = {
-    TitleBar = Color3.fromRGB(10, 10, 12),
-    Bg       = Color3.fromRGB(16, 16, 19),
-    Panel    = Color3.fromRGB(24, 24, 28),
-    PanelHi  = Color3.fromRGB(34, 34, 40),
-    Border   = Color3.fromRGB(52, 52, 58),
-    Red      = Color3.fromRGB(220, 38, 38),
-    RedHi    = Color3.fromRGB(239, 68, 68),
-    RedDark  = Color3.fromRGB(127, 17, 17),
-    Text     = Color3.fromRGB(242, 242, 244),
-    SubText  = Color3.fromRGB(150, 150, 160),
-    Muted    = Color3.fromRGB(95, 95, 104),
-    White    = Color3.fromRGB(255, 255, 255),
-    Success  = Color3.fromRGB(34, 197, 94),
-    Error    = Color3.fromRGB(239, 68, 68),
-}
-
-local FONT = Enum.Font.Gotham
-local FONT_MED = Enum.Font.GothamMedium
-local FONT_BOLD = Enum.Font.GothamBold
-
-local function corner(inst, px)
-    local c = Instance.new("UICorner")
-    c.CornerRadius = px == "pill" and UDim.new(1, 0) or UDim.new(0, px or 6)
-    c.Parent = inst
-    return c
-end
-
-local function stroke(inst, color, thick, transp)
-    local s = Instance.new("UIStroke")
-    s.Color = color or C.Border
-    s.Thickness = thick or 1
-    s.Transparency = transp or 0
-    s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-    s.Parent = inst
-    return s
-end
-
-local function newLabel(parent, props)
-    local l = Instance.new("TextLabel")
-    l.BackgroundTransparency = 1
-    l.Font = FONT_MED
-    l.TextColor3 = C.Text
-    l.TextSize = 11
-    l.TextXAlignment = Enum.TextXAlignment.Left
-    for k, v in pairs(props or {}) do l[k] = v end
-    l.Parent = parent
-    return l
-end
-
-local function tween(obj, t, props, style, dir)
-    local tw = TweenService:Create(obj, TweenInfo.new(t, style or Enum.EasingStyle.Quint, dir or Enum.EasingDirection.Out), props)
-    tw:Play()
-    return tw
-end
-
--- Logo NX (teks) atau gambar kalau LOGO_ASSET diisi
-local function makeLogo(parent, size, textSize)
-    local box = Instance.new("Frame")
-    box.Size = UDim2.new(0, size, 0, size)
-    box.BackgroundColor3 = C.Red
-    box.BorderSizePixel = 0
-    corner(box, math.floor(size / 4))
-    box.Parent = parent
-    local g = Instance.new("UIGradient", box)
-    g.Color = ColorSequence.new(C.RedHi, C.RedDark)
-    g.Rotation = 135
-
-    if LOGO_ASSET ~= "" then
-        local img = Instance.new("ImageLabel", box)
-        img.Size = UDim2.new(1, 0, 1, 0)
-        img.BackgroundTransparency = 1
-        img.Image = LOGO_ASSET
-        img.ScaleType = Enum.ScaleType.Crop
-        corner(img, math.floor(size / 4))
-    else
-        newLabel(box, {
-            Size = UDim2.new(1, 0, 1, 0),
-            Text = "NX",
-            Font = FONT_BOLD,
-            TextSize = textSize or 11,
-            TextColor3 = C.White,
-            TextXAlignment = Enum.TextXAlignment.Center,
-        })
-    end
-    return box
-end
-
-local ScreenGui = Instance.new("ScreenGui")
-ScreenGui.Name = "NXMapCopierUI"
-ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-ScreenGui.ResetOnSpawn = false
-ScreenGui.Parent = UiParent
-
-local NotifGui = Instance.new("ScreenGui")
-NotifGui.Name = "NXCustomNotif"
-NotifGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-NotifGui.ResetOnSpawn = false
-NotifGui.Parent = UiParent
-
-trackConn(ScreenGui.Destroying:Connect(cleanupAll))
-
-------------------------------------------------------------------
--- Notifikasi
-------------------------------------------------------------------
-local NotifHolder = Instance.new("Frame", NotifGui)
-NotifHolder.Size = UDim2.new(0, 260, 1, -24)
-NotifHolder.Position = UDim2.new(1, -272, 0, 14)
-NotifHolder.BackgroundTransparency = 1
-
-local NotifLayout = Instance.new("UIListLayout", NotifHolder)
-NotifLayout.SortOrder = Enum.SortOrder.LayoutOrder
-NotifLayout.HorizontalAlignment = Enum.HorizontalAlignment.Right
-NotifLayout.Padding = UDim.new(0, 8)
-
-local notifOrder = 0
-local function showNotification(title, text, mode, duration)
-    if isDestroyed or not NotifHolder.Parent then return end
-    duration = duration or 3.2
-    notifOrder += 1
-
-    local accent = C.Red
-    if mode == "success" then accent = C.Success end
-
-    local Wrapper = Instance.new("Frame")
-    Wrapper.Size = UDim2.new(1, 0, 0, 56)
-    Wrapper.BackgroundTransparency = 1
-    Wrapper.LayoutOrder = notifOrder
-    Wrapper.Parent = NotifHolder
-
-    local Canvas = Instance.new("CanvasGroup", Wrapper)
-    Canvas.Size = UDim2.new(1, 0, 1, 0)
-    Canvas.Position = UDim2.new(0, 60, 0, 0)
-    Canvas.BackgroundTransparency = 1
-    Canvas.GroupTransparency = 1
-
-    local Card = Instance.new("Frame", Canvas)
-    Card.Size = UDim2.new(1, 0, 1, 0)
-    Card.BackgroundColor3 = C.Bg
-    Card.BorderSizePixel = 0
-    corner(Card, 6)
-    stroke(Card, C.Border, 1, 0)
-
-    local Bar = Instance.new("Frame", Card)
-    Bar.Size = UDim2.new(0, 3, 1, -16)
-    Bar.Position = UDim2.new(0, 8, 0, 8)
-    Bar.BackgroundColor3 = accent
-    Bar.BorderSizePixel = 0
-    corner(Bar, "pill")
-
-    newLabel(Card, {
-        Size = UDim2.new(1, -28, 0, 16),
-        Position = UDim2.new(0, 20, 0, 9),
-        Text = title,
-        Font = FONT_BOLD,
-        TextSize = 12,
-        TextTruncate = Enum.TextTruncate.AtEnd,
-    })
-    newLabel(Card, {
-        Size = UDim2.new(1, -28, 0, 14),
-        Position = UDim2.new(0, 20, 0, 27),
-        Text = text,
-        TextColor3 = C.SubText,
-        TextSize = 10,
-        TextTruncate = Enum.TextTruncate.AtEnd,
-    })
-
-    local Track = Instance.new("Frame", Card)
-    Track.Size = UDim2.new(1, -28, 0, 2)
-    Track.Position = UDim2.new(0, 20, 1, -8)
-    Track.BackgroundColor3 = C.PanelHi
-    Track.BorderSizePixel = 0
-    local Prog = Instance.new("Frame", Track)
-    Prog.Size = UDim2.new(1, 0, 1, 0)
-    Prog.BackgroundColor3 = accent
-    Prog.BorderSizePixel = 0
-
-    tween(Canvas, 0.35, { Position = UDim2.new(0, 0, 0, 0), GroupTransparency = 0 })
-    tween(Prog, duration, { Size = UDim2.new(0, 0, 1, 0) }, Enum.EasingStyle.Linear)
-
-    task.delay(duration, function()
-        if not Wrapper.Parent then return end
-        local out = tween(Canvas, 0.25, { Position = UDim2.new(0, 60, 0, 0), GroupTransparency = 1 }, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
-        out.Completed:Wait()
-        if Wrapper.Parent then
-            local col = tween(Wrapper, 0.16, { Size = UDim2.new(1, 0, 0, 0) }, Enum.EasingStyle.Quad)
-            col.Completed:Wait()
-            if Wrapper.Parent then Wrapper:Destroy() end
-        end
-    end)
-end
-
-------------------------------------------------------------------
--- Drag
-------------------------------------------------------------------
-local function makeDraggable(dragArea, moveObject, onMove)
-    local dragging = false
-    local dragInput, dragStart, startPos
-    local dragged = false
-
-    trackConn(dragArea.InputBegan:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-            dragging = true
-            dragged = false
-            dragStart = input.Position
-            startPos = moveObject.Position
-            local endConn
-            endConn = input.Changed:Connect(function()
-                if input.UserInputState == Enum.UserInputState.End then
-                    dragging = false
-                    if endConn then endConn:Disconnect() end
-                end
-            end)
-        end
-    end))
-
-    trackConn(dragArea.InputChanged:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
-            dragInput = input
-        end
-    end))
-
-    trackConn(UserInputService.InputChanged:Connect(function(input)
-        if input == dragInput and dragging then
-            local delta = input.Position - dragStart
-            if delta.Magnitude > 6 then dragged = true end
-            local newPos = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
-            moveObject.Position = newPos
-            if onMove then onMove(newPos) end
-        end
-    end))
-
-    return function() return dragged end
-end
-
-------------------------------------------------------------------
--- Tombol minimize (ikon NX)
-------------------------------------------------------------------
-local ToggleCanvas = Instance.new("CanvasGroup", ScreenGui)
-ToggleCanvas.AnchorPoint = Vector2.new(0.5, 0.5)
-ToggleCanvas.Size = UDim2.new(0, 52, 0, 52)
-ToggleCanvas.Position = UDim2.new(0, 46, 0.5, 0)
-ToggleCanvas.BackgroundTransparency = 1
-ToggleCanvas.GroupTransparency = 1
-ToggleCanvas.Visible = false
-
-local ToggleScale = Instance.new("UIScale", ToggleCanvas)
-ToggleScale.Scale = 0.6
-
-local ToggleBtn = Instance.new("TextButton", ToggleCanvas)
-ToggleBtn.AnchorPoint = Vector2.new(0.5, 0.5)
-ToggleBtn.Size = UDim2.new(0, 46, 0, 46)
-ToggleBtn.Position = UDim2.new(0.5, 0, 0.5, 0)
-ToggleBtn.BackgroundColor3 = C.TitleBar
-ToggleBtn.Text = ""
-ToggleBtn.AutoButtonColor = false
-corner(ToggleBtn, 10)
-stroke(ToggleBtn, C.Red, 1.5, 0)
-
-local ToggleLogo = makeLogo(ToggleBtn, 32, 14)
-ToggleLogo.AnchorPoint = Vector2.new(0.5, 0.5)
-ToggleLogo.Position = UDim2.new(0.5, 0, 0.5, 0)
-
-local wasToggleDragged = makeDraggable(ToggleBtn, ToggleCanvas)
-
-------------------------------------------------------------------
--- Window utama (header + 2 panel, tab di panel kiri)
-------------------------------------------------------------------
-local function xmlSafe(s)
-    return (tostring(s):gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;"))
-end
-
-C.Glass    = Color3.fromRGB(8, 8, 10)
-C.WinTop   = Color3.fromRGB(46, 10, 14)
-C.WinBot   = Color3.fromRGB(12, 10, 12)
-
-local WIN_W, WIN_H = 560, 340
-local savedPos = UDim2.new(0.5, 0, 0.5, 0)
-
-local MainCanvas = Instance.new("CanvasGroup", ScreenGui)
-MainCanvas.AnchorPoint = Vector2.new(0.5, 0.5)
-MainCanvas.Size = UDim2.new(0, WIN_W + 16, 0, WIN_H + 16)
-MainCanvas.Position = savedPos
-MainCanvas.BackgroundTransparency = 1
-MainCanvas.GroupTransparency = 1
-MainCanvas.Visible = false
-
-local MainScale = Instance.new("UIScale", MainCanvas)
-MainScale.Scale = 0.92
-
-local Shadow = Instance.new("Frame", MainCanvas)
-Shadow.AnchorPoint = Vector2.new(0.5, 0.5)
-Shadow.Size = UDim2.new(0, WIN_W + 6, 0, WIN_H + 6)
-Shadow.Position = UDim2.new(0.5, 0, 0.5, 4)
-Shadow.BackgroundColor3 = Color3.new(0, 0, 0)
-Shadow.BackgroundTransparency = 0.5
-Shadow.BorderSizePixel = 0
-corner(Shadow, 18)
-
-local Window = Instance.new("Frame", MainCanvas)
-Window.AnchorPoint = Vector2.new(0.5, 0.5)
-Window.Size = UDim2.new(0, WIN_W, 0, WIN_H)
-Window.Position = UDim2.new(0.5, 0, 0.5, 0)
-Window.BackgroundColor3 = C.White
-Window.BorderSizePixel = 0
-Window.ClipsDescendants = true
-corner(Window, 16)
-stroke(Window, C.Red, 1, 0.55)
-
-local winGrad = Instance.new("UIGradient", Window)
-winGrad.Color = ColorSequence.new({
-    ColorSequenceKeypoint.new(0, C.WinTop),
-    ColorSequenceKeypoint.new(0.55, Color3.fromRGB(22, 10, 13)),
-    ColorSequenceKeypoint.new(1, C.WinBot),
-})
-winGrad.Rotation = 120
-
--- Partikel melayang (dekorasi)
-local ParticleLayer = Instance.new("Frame", Window)
-ParticleLayer.Size = UDim2.new(1, 0, 1, 0)
-ParticleLayer.BackgroundTransparency = 1
-ParticleLayer.ZIndex = 1
-
-local function spawnParticle()
-    if isDestroyed or not ParticleLayer.Parent then return end
-    local sz = math.random(3, 8)
-    local p = Instance.new("Frame", ParticleLayer)
-    p.Size = UDim2.new(0, sz, 0, sz)
-    p.Position = UDim2.new(math.random(), 0, 1, 10)
-    p.BackgroundColor3 = math.random() < 0.6 and C.RedHi or C.White
-    p.BackgroundTransparency = math.random() < 0.5 and 0.35 or 1
-    p.BorderSizePixel = 0
-    p.ZIndex = 1
-    corner(p, "pill")
-    if p.BackgroundTransparency == 1 then
-        stroke(p, C.White, 1, 0.5)
-    end
-    local dur = math.random(60, 120) / 10
-    local tw = TweenService:Create(p, TweenInfo.new(dur, Enum.EasingStyle.Linear), {
-        Position = UDim2.new(p.Position.X.Scale + (math.random() - 0.5) * 0.15, 0, 0, -10),
-    })
-    tw:Play()
-    tw.Completed:Connect(function() p:Destroy() end)
-end
-
-task.spawn(function()
-    for _ = 1, 6 do spawnParticle() end
-    while not isDestroyed and ParticleLayer.Parent do
-        task.wait(1.1)
-        if MainCanvas.Visible then spawnParticle() end
-    end
-end)
-
--- Header
-local Header = Instance.new("Frame", Window)
-Header.Size = UDim2.new(1, 0, 0, 74)
-Header.BackgroundTransparency = 1
-Header.ZIndex = 2
-makeDraggable(Header, MainCanvas, function(pos) savedPos = pos end)
-
-local HeadLogo = makeLogo(Header, 42, 17)
-HeadLogo.Position = UDim2.new(0, 14, 0, 14)
-
-newLabel(Header, {
-    Size = UDim2.new(1, -200, 0, 22),
-    Position = UDim2.new(0, 66, 0, 11),
-    RichText = true,
-    Text = 'NX Community <font color="#9A9AA4" size="12">Map Copier v1.0</font>',
-    Font = FONT_BOLD,
-    TextSize = 18,
-})
-
-newLabel(Header, {
-    Size = UDim2.new(1, -200, 0, 14),
-    Position = UDim2.new(0, 66, 0, 34),
-    RichText = true,
-    Text = '<font color="#EF4444">MAP</font>  ' .. xmlSafe(MAP_NAME) .. '  ·  <font color="#EF4444">ID</font>  ' .. tostring(PLACE_ID),
-    TextSize = 11,
-    TextColor3 = C.SubText,
-    TextTruncate = Enum.TextTruncate.AtEnd,
-})
-
-local IDLE_STATUS = "Siap — atur opsi lalu tekan MULAI COPY MAP"
-
-local StatusDot = Instance.new("Frame", Header)
-StatusDot.Size = UDim2.new(0, 6, 0, 6)
-StatusDot.Position = UDim2.new(0, 67, 0, 55)
-StatusDot.BackgroundColor3 = C.Success
-StatusDot.BorderSizePixel = 0
-corner(StatusDot, "pill")
-
-local StatusLbl = newLabel(Header, {
-    Size = UDim2.new(1, -220, 0, 14),
-    Position = UDim2.new(0, 78, 0, 51),
-    Text = IDLE_STATUS,
-    TextSize = 10,
-    TextColor3 = C.SubText,
-    TextTruncate = Enum.TextTruncate.AtEnd,
-})
-
-local function pillButton(parent, w, h)
-    local b = Instance.new("TextButton", parent)
-    b.Size = UDim2.new(0, w, 0, h)
-    b.BackgroundColor3 = C.Red
-    b.BackgroundTransparency = 0.75
-    b.Text = ""
-    b.AutoButtonColor = false
-    corner(b, 10)
-    stroke(b, C.RedHi, 1, 0.5)
-    b.MouseEnter:Connect(function() tween(b, 0.12, { BackgroundTransparency = 0.45 }) end)
-    b.MouseLeave:Connect(function() tween(b, 0.12, { BackgroundTransparency = 0.75 }) end)
-    return b
-end
-
-local MinBtn = pillButton(Header, 34, 30)
-MinBtn.Position = UDim2.new(1, -86, 0, 16)
-local minBar = Instance.new("Frame", MinBtn)
-minBar.AnchorPoint = Vector2.new(0.5, 0.5)
-minBar.Size = UDim2.new(0, 11, 0, 2)
-minBar.Position = UDim2.new(0.5, 0, 0.5, 0)
-minBar.BackgroundColor3 = C.Text
-minBar.BorderSizePixel = 0
-corner(minBar, "pill")
-
-local CloseBtn = pillButton(Header, 34, 30)
-CloseBtn.Position = UDim2.new(1, -46, 0, 16)
-for _, angle in ipairs({ 45, -45 }) do
-    local bar = Instance.new("Frame", CloseBtn)
-    bar.AnchorPoint = Vector2.new(0.5, 0.5)
-    bar.Size = UDim2.new(0, 12, 0, 2)
-    bar.Position = UDim2.new(0.5, 0, 0.5, 0)
-    bar.Rotation = angle
-    bar.BackgroundColor3 = C.Text
-    bar.BorderSizePixel = 0
-    corner(bar, "pill")
-end
-
-local function glassPanel(x, y, w, h)
-    local f = Instance.new("Frame", Window)
-    f.Position = UDim2.new(0, x, 0, y)
-    f.Size = UDim2.new(0, w, 0, h)
-    f.BackgroundColor3 = C.Glass
-    f.BackgroundTransparency = 0.45
-    f.BorderSizePixel = 0
-    f.ZIndex = 2
-    corner(f, 12)
-    stroke(f, C.Red, 1, 0.65)
-    return f
-end
-
-local PANEL_Y = 80
-local PANEL_H = WIN_H - PANEL_Y - 14
-local LEFT_W = 320
-local LeftPanel = glassPanel(14, PANEL_Y, LEFT_W, PANEL_H)
-local RightPanel = glassPanel(14 + LEFT_W + 10, PANEL_Y, WIN_W - (14 + LEFT_W + 10) - 14, PANEL_H)
-
-------------------------------------------------------------------
--- Panel kiri: tab
-------------------------------------------------------------------
-local TabBar = Instance.new("Frame", LeftPanel)
-TabBar.Size = UDim2.new(1, -24, 0, 26)
-TabBar.Position = UDim2.new(0, 12, 0, 10)
-TabBar.BackgroundTransparency = 1
-
-local tabLayout = Instance.new("UIListLayout", TabBar)
-tabLayout.FillDirection = Enum.FillDirection.Horizontal
-tabLayout.SortOrder = Enum.SortOrder.LayoutOrder
-tabLayout.Padding = UDim.new(0, 6)
-tabLayout.VerticalAlignment = Enum.VerticalAlignment.Center
-
-local CountLbl = newLabel(LeftPanel, {
-    Size = UDim2.new(0, 90, 0, 26),
-    Position = UDim2.new(1, -102, 0, 10),
-    Text = "",
-    Font = FONT_BOLD,
-    TextSize = 9,
-    TextColor3 = C.Muted,
-    TextXAlignment = Enum.TextXAlignment.Right,
-})
-
-local Sep = Instance.new("Frame", LeftPanel)
-Sep.Size = UDim2.new(1, -24, 0, 1)
-Sep.Position = UDim2.new(0, 12, 0, 44)
-Sep.BackgroundColor3 = C.Red
-Sep.BackgroundTransparency = 0.7
-Sep.BorderSizePixel = 0
-
-local PAGE_Y = 52
-local pages, tabs = {}, {}
-local currentTab
-
-local function makePage()
-    local pg = Instance.new("Frame", LeftPanel)
-    pg.Size = UDim2.new(1, -24, 1, -(PAGE_Y + 10))
-    pg.Position = UDim2.new(0, 12, 0, PAGE_Y)
-    pg.BackgroundTransparency = 1
-    pg.Visible = false
-    return pg
-end
-
-local countText = {}
-
-local function selectTab(name)
-    currentTab = name
-    for n, t in pairs(tabs) do
-        local on = n == name
-        tween(t, 0.15, { BackgroundTransparency = on and 0.15 or 0.85, TextColor3 = on and C.White or C.SubText })
-        pages[n].Visible = on
-    end
-    CountLbl.Text = countText[name] or ""
-end
-
-local function addTab(name, label, order)
-    local t = Instance.new("TextButton", TabBar)
-    t.AutomaticSize = Enum.AutomaticSize.X
-    t.Size = UDim2.new(0, 0, 1, 0)
-    t.LayoutOrder = order
-    t.BackgroundColor3 = C.Red
-    t.BackgroundTransparency = 0.85
-    t.Text = label
-    t.Font = FONT_BOLD
-    t.TextSize = 10
-    t.TextColor3 = C.SubText
-    t.AutoButtonColor = false
-    corner(t, 8)
-    local pad = Instance.new("UIPadding", t)
-    pad.PaddingLeft = UDim.new(0, 10)
-    pad.PaddingRight = UDim.new(0, 10)
-    tabs[name] = t
-    pages[name] = makePage()
-    t.Activated:Connect(function() selectTab(name) end)
-    return pages[name]
-end
-
-local PageCopy = addTab("copy", "📋 COPY MAP", 1)
-local PageHist = addTab("hist", "📁 RIWAYAT", 2)
-countText.copy = "2 OPSI"
-countText.hist = "0 FILES"
-
--- Toggle baris
-local function createToggleRow(parent, y, title, desc, defaultState)
-    local row = Instance.new("TextButton", parent)
-    row.Size = UDim2.new(1, 0, 0, 40)
-    row.Position = UDim2.new(0, 0, 0, y)
-    row.BackgroundColor3 = C.Red
-    row.BackgroundTransparency = 0.9
-    row.Text = ""
-    row.AutoButtonColor = false
-    corner(row, 9)
-    local rowStroke = stroke(row, defaultState and C.RedHi or C.Border, 1, defaultState and 0.5 or 0.4)
-
-    newLabel(row, {
-        Size = UDim2.new(1, -60, 0, 15),
-        Position = UDim2.new(0, 10, 0, 6),
-        Text = title,
-        Font = FONT_BOLD,
-        TextSize = 11,
-    })
-    newLabel(row, {
-        Size = UDim2.new(1, -60, 0, 13),
-        Position = UDim2.new(0, 10, 0, 21),
-        Text = desc,
-        TextSize = 9.5,
-        TextColor3 = C.SubText,
-        TextTruncate = Enum.TextTruncate.AtEnd,
-    })
-
-    local track = Instance.new("Frame", row)
-    track.AnchorPoint = Vector2.new(1, 0.5)
-    track.Size = UDim2.new(0, 32, 0, 17)
-    track.Position = UDim2.new(1, -10, 0.5, 0)
-    track.BackgroundColor3 = defaultState and C.Red or C.PanelHi
-    track.BorderSizePixel = 0
-    corner(track, "pill")
-
-    local thumb = Instance.new("Frame", track)
-    thumb.AnchorPoint = Vector2.new(0, 0.5)
-    thumb.Size = UDim2.new(0, 13, 0, 13)
-    thumb.Position = defaultState and UDim2.new(0, 17, 0.5, 0) or UDim2.new(0, 2, 0.5, 0)
-    thumb.BackgroundColor3 = defaultState and C.White or C.SubText
-    thumb.BorderSizePixel = 0
-    corner(thumb, "pill")
-
-    local state = defaultState
-    row.Activated:Connect(function()
-        state = not state
-        tween(track, 0.2, { BackgroundColor3 = state and C.Red or C.PanelHi })
-        tween(rowStroke, 0.2, { Color = state and C.RedHi or C.Border, Transparency = state and 0.5 or 0.4 })
-        tween(thumb, 0.22, {
-            Position = state and UDim2.new(0, 17, 0.5, 0) or UDim2.new(0, 2, 0.5, 0),
-            BackgroundColor3 = state and C.White or C.SubText,
-        }, Enum.EasingStyle.Back)
-    end)
-    row.MouseEnter:Connect(function() tween(row, 0.12, { BackgroundTransparency = 0.8 }) end)
-    row.MouseLeave:Connect(function() tween(row, 0.12, { BackgroundTransparency = 0.9 }) end)
-
-    return { get = function() return state end }
-end
-
-local cbFull = createToggleRow(PageCopy, 0, "Save Full Game", "Semua map, UI, ReplicatedStorage & script", true)
-local cbDecomp = createToggleRow(PageCopy, 46, "Decompile Scripts", "Baca isi LocalScript & ModuleScript", false)
-
--- Input nama file (gaya search box)
-local NameBox = Instance.new("Frame", PageCopy)
-NameBox.Size = UDim2.new(1, 0, 0, 30)
-NameBox.Position = UDim2.new(0, 0, 0, 94)
-NameBox.BackgroundColor3 = C.Red
-NameBox.BackgroundTransparency = 0.88
-NameBox.BorderSizePixel = 0
-corner(NameBox, 9)
-local nameStroke = stroke(NameBox, C.Border, 1, 0.4)
-
-newLabel(NameBox, {
-    Size = UDim2.new(0, 24, 1, 0),
-    Position = UDim2.new(0, 6, 0, 0),
-    Text = "📝",
-    TextSize = 12,
-    TextXAlignment = Enum.TextXAlignment.Center,
-})
-
-local NameInput = Instance.new("TextBox", NameBox)
-NameInput.Size = UDim2.new(1, -40, 1, 0)
-NameInput.Position = UDim2.new(0, 32, 0, 0)
-NameInput.BackgroundTransparency = 1
-NameInput.Text = ""
-NameInput.PlaceholderText = "Nama file... (default: NamaMap_PlaceId)"
-NameInput.PlaceholderColor3 = C.Muted
-NameInput.TextColor3 = C.Text
-NameInput.Font = FONT_MED
-NameInput.TextSize = 11
-NameInput.TextXAlignment = Enum.TextXAlignment.Left
-NameInput.TextTruncate = Enum.TextTruncate.AtEnd
-NameInput.ClearTextOnFocus = false
-NameInput.Focused:Connect(function() tween(nameStroke, 0.15, { Color = C.Red, Transparency = 0 }) end)
-NameInput.FocusLost:Connect(function() tween(nameStroke, 0.15, { Color = C.Border, Transparency = 0.4 }) end)
-
--- Format
-newLabel(PageCopy, {
-    Size = UDim2.new(0, 80, 0, 28),
-    Position = UDim2.new(0, 2, 0, 132),
-    Text = "FORMAT",
-    Font = FONT_BOLD,
-    TextSize = 9,
-    TextColor3 = C.Muted,
-})
-
-local FormatBox = Instance.new("Frame", PageCopy)
-FormatBox.Size = UDim2.new(1, -70, 0, 28)
-FormatBox.Position = UDim2.new(0, 70, 0, 132)
-FormatBox.BackgroundTransparency = 1
-
-local fmtLayout = Instance.new("UIListLayout", FormatBox)
-fmtLayout.FillDirection = Enum.FillDirection.Horizontal
-fmtLayout.SortOrder = Enum.SortOrder.LayoutOrder
-fmtLayout.Padding = UDim.new(0, 6)
-
-local currentFormat = ".rbxlx"
-local formatBtns = {}
-local FormatBig -- label besar di panel kanan, diisi nanti
-
-for i, fmt in ipairs({ ".rbxlx", ".rbxmx" }) do
-    local sel = fmt == currentFormat
-    local btn = Instance.new("TextButton", FormatBox)
-    btn.Size = UDim2.new(0.5, -3, 1, 0)
-    btn.LayoutOrder = i
-    btn.BackgroundColor3 = C.Red
-    btn.BackgroundTransparency = sel and 0.15 or 0.88
-    btn.Text = fmt .. (fmt == ".rbxlx" and "  (place)" or "  (model)")
-    btn.Font = FONT_BOLD
-    btn.TextSize = 10
-    btn.TextColor3 = sel and C.White or C.SubText
-    btn.AutoButtonColor = false
-    corner(btn, 8)
-    formatBtns[fmt] = btn
-
-    btn.Activated:Connect(function()
-        currentFormat = fmt
-        for n, b in pairs(formatBtns) do
-            local s = n == currentFormat
-            tween(b, 0.15, { BackgroundTransparency = s and 0.15 or 0.88, TextColor3 = s and C.White or C.SubText })
-        end
-        if FormatBig then FormatBig.Text = string.upper(fmt:sub(2)) end
-    end)
-end
-
--- Tab Riwayat
-local HistEmpty = Instance.new("Frame", PageHist)
-HistEmpty.Size = UDim2.new(1, 0, 1, 0)
-HistEmpty.BackgroundTransparency = 1
-
-newLabel(HistEmpty, {
-    Size = UDim2.new(1, 0, 0, 30),
-    Position = UDim2.new(0, 0, 0.5, -42),
-    Text = "📂",
-    TextSize = 26,
-    TextXAlignment = Enum.TextXAlignment.Center,
-})
-newLabel(HistEmpty, {
-    Size = UDim2.new(1, 0, 0, 16),
-    Position = UDim2.new(0, 0, 0.5, -4),
-    Text = "Belum ada file tersimpan",
-    TextSize = 12,
-    TextXAlignment = Enum.TextXAlignment.Center,
-})
-newLabel(HistEmpty, {
-    Size = UDim2.new(1, 0, 0, 14),
-    Position = UDim2.new(0, 0, 0.5, 16),
-    Text = "Tekan MULAI COPY MAP untuk menyimpan map",
-    TextSize = 9.5,
-    TextColor3 = C.Muted,
-    TextXAlignment = Enum.TextXAlignment.Center,
-})
-
-local HistList = Instance.new("ScrollingFrame", PageHist)
-HistList.Size = UDim2.new(1, 0, 1, 0)
-HistList.BackgroundTransparency = 1
-HistList.BorderSizePixel = 0
-HistList.ScrollBarThickness = 3
-HistList.ScrollBarImageColor3 = C.Red
-HistList.AutomaticCanvasSize = Enum.AutomaticSize.Y
-HistList.CanvasSize = UDim2.new(0, 0, 0, 0)
-HistList.Visible = false
-
-local histLayout = Instance.new("UIListLayout", HistList)
-histLayout.SortOrder = Enum.SortOrder.LayoutOrder
-histLayout.Padding = UDim.new(0, 6)
-
-local histCount = 0
-local function addHistory(path, objCount, secs)
-    histCount += 1
-    HistEmpty.Visible = false
-    HistList.Visible = true
-    countText.hist = tostring(histCount) .. " FILES"
-    if currentTab == "hist" then CountLbl.Text = countText.hist end
-
-    local item = Instance.new("Frame", HistList)
-    item.Size = UDim2.new(1, -6, 0, 38)
-    item.LayoutOrder = -histCount
-    item.BackgroundColor3 = C.Red
-    item.BackgroundTransparency = 0.9
-    item.BorderSizePixel = 0
-    corner(item, 8)
-    stroke(item, C.Border, 1, 0.4)
-
-    newLabel(item, {
-        Size = UDim2.new(1, -16, 0, 15),
-        Position = UDim2.new(0, 10, 0, 5),
-        Text = "✅ " .. path,
-        Font = FONT_BOLD,
-        TextSize = 10.5,
-        TextTruncate = Enum.TextTruncate.AtEnd,
-    })
-    newLabel(item, {
-        Size = UDim2.new(1, -16, 0, 13),
-        Position = UDim2.new(0, 10, 0, 20),
-        Text = tostring(objCount) .. " objek  ·  " .. secs .. " detik  ·  " .. os.date("%H:%M:%S"),
-        TextSize = 9.5,
-        TextColor3 = C.SubText,
-    })
-end
-
-selectTab("copy")
-
-------------------------------------------------------------------
--- Panel kanan: preview + tombol mulai
-------------------------------------------------------------------
-newLabel(RightPanel, {
-    Size = UDim2.new(1, -24, 0, 14),
-    Position = UDim2.new(0, 12, 0, 14),
-    Text = "EXPORT PREVIEW",
-    Font = FONT_BOLD,
-    TextSize = 10,
-})
-
-FormatBig = newLabel(RightPanel, {
-    Size = UDim2.new(1, -24, 0, 30),
-    Position = UDim2.new(0, 12, 0, 44),
-    Text = "RBXLX",
-    Font = FONT_BOLD,
-    TextSize = 26,
-    TextColor3 = C.White,
-    TextXAlignment = Enum.TextXAlignment.Center,
-})
-
-local underline = Instance.new("Frame", RightPanel)
-underline.AnchorPoint = Vector2.new(0.5, 0)
-underline.Size = UDim2.new(0, 18, 0, 2)
-underline.Position = UDim2.new(0.5, 0, 0, 80)
-underline.BackgroundColor3 = C.Red
-underline.BorderSizePixel = 0
-corner(underline, "pill")
-
-newLabel(RightPanel, {
-    Size = UDim2.new(1, -24, 0, 14),
-    Position = UDim2.new(0, 12, 0, 90),
-    Text = MAP_NAME,
-    Font = FONT_BOLD,
-    TextSize = 11,
-    TextXAlignment = Enum.TextXAlignment.Center,
-    TextTruncate = Enum.TextTruncate.AtEnd,
-})
-newLabel(RightPanel, {
-    Size = UDim2.new(1, -24, 0, 13),
-    Position = UDim2.new(0, 12, 0, 105),
-    Text = "PlaceId " .. tostring(PLACE_ID),
-    TextSize = 9.5,
-    TextColor3 = C.Muted,
-    TextXAlignment = Enum.TextXAlignment.Center,
-})
-
-local function mark(ok) return ok and "✓" or "✗" end
-newLabel(RightPanel, {
-    Size = UDim2.new(1, -24, 0, 40),
-    Position = UDim2.new(0, 12, 0, 128),
-    Text = "writefile: " .. mark(hasWriteFile) .. "   appendfile: " .. mark(hasAppendFile)
-        .. "\nmakefolder: " .. mark(hasMakeFolder) .. "   decompile: " .. mark(decompileFn ~= nil)
-        .. "\nfolder: " .. (canUseFolder and COPIER_FOLDER or "workspace"),
-    TextSize = 9,
-    TextColor3 = C.SubText,
-    TextYAlignment = Enum.TextYAlignment.Top,
-    TextWrapped = true,
-})
-
-local ExecBtn = Instance.new("TextButton", RightPanel)
-ExecBtn.Size = UDim2.new(1, -20, 0, 40)
-ExecBtn.Position = UDim2.new(0, 10, 1, -50)
-ExecBtn.BackgroundColor3 = C.White
-ExecBtn.Text = ""
-ExecBtn.AutoButtonColor = false
-corner(ExecBtn, 10)
-local execStroke = stroke(ExecBtn, C.RedHi, 1, 0.4)
-
-local ExecScale = Instance.new("UIScale", ExecBtn)
-
-local ExecGrad = Instance.new("UIGradient", ExecBtn)
-ExecGrad.Color = ColorSequence.new(C.RedHi, C.RedDark)
-ExecGrad.Rotation = 90
-
-local ExecLbl = newLabel(ExecBtn, {
-    Size = UDim2.new(1, 0, 1, 0),
-    Text = "MULAI COPY MAP",
-    Font = FONT_BOLD,
-    TextSize = 12,
-    TextColor3 = C.White,
-    TextXAlignment = Enum.TextXAlignment.Center,
-})
-
-ExecBtn.MouseEnter:Connect(function() tween(execStroke, 0.12, { Transparency = 0 }) end)
-ExecBtn.MouseLeave:Connect(function()
-    tween(execStroke, 0.12, { Transparency = 0.4 })
-    tween(ExecScale, 0.12, { Scale = 1 }, Enum.EasingStyle.Back)
-end)
-ExecBtn.MouseButton1Down:Connect(function() tween(ExecScale, 0.08, { Scale = 0.97 }, Enum.EasingStyle.Quad) end)
-ExecBtn.MouseButton1Up:Connect(function() tween(ExecScale, 0.12, { Scale = 1 }, Enum.EasingStyle.Back) end)
-
-
-------------------------------------------------------------------
--- Animasi buka / minimize / tutup
-------------------------------------------------------------------
-local isAnimating = false
-
-local function offsetPos(pos, dy)
-    return UDim2.new(pos.X.Scale, pos.X.Offset, pos.Y.Scale, pos.Y.Offset + dy)
-end
-
-local function openMainUI()
-    if isAnimating then return end
-    isAnimating = true
-
-    if ToggleCanvas.Visible then
-        tween(ToggleScale, 0.18, { Scale = 0.6 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
-        local tw = tween(ToggleCanvas, 0.18, { GroupTransparency = 1 }, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
-        tw.Completed:Wait()
-        ToggleCanvas.Visible = false
-    end
-
-    MainCanvas.Position = offsetPos(savedPos, 14)
-    MainCanvas.GroupTransparency = 1
-    MainScale.Scale = 0.92
-    MainCanvas.Visible = true
-
-    tween(MainScale, 0.32, { Scale = 1 }, Enum.EasingStyle.Back)
-    local tw = tween(MainCanvas, 0.3, { Position = savedPos, GroupTransparency = 0 })
-    tw.Completed:Wait()
-    isAnimating = false
-end
-
-local function minimizeMainUI()
-    if isAnimating then return end
-    isAnimating = true
-
-    tween(MainScale, 0.22, { Scale = 0.92 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
-    local tw = tween(MainCanvas, 0.22, { Position = offsetPos(savedPos, 14), GroupTransparency = 1 }, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
-    tw.Completed:Wait()
-    MainCanvas.Visible = false
-
-    ToggleCanvas.GroupTransparency = 1
-    ToggleScale.Scale = 0.6
-    ToggleCanvas.Visible = true
-    tween(ToggleScale, 0.3, { Scale = 1 }, Enum.EasingStyle.Back)
-    local tw2 = tween(ToggleCanvas, 0.28, { GroupTransparency = 0 })
-    tw2.Completed:Wait()
-    isAnimating = false
-end
-
-MinBtn.Activated:Connect(minimizeMainUI)
-
-ToggleBtn.Activated:Connect(function()
-    if wasToggleDragged() then return end
-    openMainUI()
-end)
-
-CloseBtn.Activated:Connect(function()
-    if isAnimating then return end
-    isAnimating = true
-    tween(MainScale, 0.2, { Scale = 0.88 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
-    local tw = tween(MainCanvas, 0.2, { GroupTransparency = 1 }, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
-    tw.Completed:Wait()
-    cleanupAll()
-    ScreenGui:Destroy()
-    NotifGui:Destroy()
-end)
-
-task.defer(openMainUI)
+-- (dipakai serializer untuk skip GUI sendiri; WindUI ada di CoreGui jadi tidak ikut tersimpan)
+local ScreenGui, NotifGui = nil, nil
 
 local function xmlEscape(str)
     str = tostring(str or "")
@@ -1831,6 +887,9 @@ local function exportWithNXEngine(config, onProgress)
 end
 
 
+------------------------------------------------------------------
+-- Helper nama file + export
+------------------------------------------------------------------
 local function cleanName(raw)
     return (tostring(raw or ""):gsub("[%c%p]", "_"):gsub("%s+", "_"):gsub("_+", "_"):gsub("^_", ""):gsub("_$", ""))
 end
@@ -1846,87 +905,265 @@ local function sanitizeFileName(raw)
     return cleaned
 end
 
+------------------------------------------------------------------
+-- WindUI
+------------------------------------------------------------------
+local okLoad, WindUI = pcall(function()
+    return loadstring(game:HttpGet("https://github.com/Footagesus/WindUI/releases/latest/download/main.lua"))()
+end)
+if not okLoad or type(WindUI) ~= "table" then
+    warn("[NX Community] Gagal memuat WindUI:", WindUI)
+    return
+end
+
+-- Tema merah hitam
+pcall(function()
+    WindUI:AddTheme({
+        Name = "NXRed",
+        Accent = Color3.fromHex("#dc2626"),
+        Dialog = Color3.fromHex("#0f0f12"),
+        Outline = Color3.fromHex("#3b1114"),
+        Text = Color3.fromHex("#f2f2f4"),
+        Placeholder = Color3.fromHex("#7a7a85"),
+        Background = Color3.fromHex("#0b0b0d"),
+        Button = Color3.fromHex("#1c0b0e"),
+        Icon = Color3.fromHex("#ef4444"),
+    })
+end)
+
+-- Gambar background (logo NX). Isi kalau sudah upload: "rbxassetid://ID_GAMBAR"
+local BG_ASSET = ""
+
+local Window = WindUI:CreateWindow({
+    Title = "NX COMMUNITY",
+    Icon = "map",
+    Author = "Map Copier",
+    Folder = "NX Community",
+    Size = UDim2.fromOffset(560, 400),
+    Transparent = true,
+    Theme = "NXRed",
+    SideBarWidth = 190,
+    HideSearchBar = true,
+    Background = BG_ASSET ~= "" and BG_ASSET or nil,
+})
+
+pcall(function()
+    Window:EditOpenButton({
+        Title = "NX Community",
+        Icon = "map",
+        CornerRadius = UDim.new(0, 12),
+        StrokeThickness = 2,
+        Color = ColorSequence.new(Color3.fromHex("#dc2626"), Color3.fromHex("#0b0b0d")),
+        Draggable = true,
+    })
+end)
+
+local function notify(title, content, icon, duration)
+    pcall(function()
+        WindUI:Notify({
+            Title = title,
+            Content = content,
+            Icon = icon or "info",
+            Duration = duration or 4,
+        })
+    end)
+end
+
+local function setDesc(paragraph, text)
+    if paragraph then
+        pcall(function() paragraph:SetDesc(text) end)
+    end
+end
+
+local function mark(ok) return ok and "✓" or "✗" end
+
+------------------------------------------------------------------
+-- TAB: Copy Map
+------------------------------------------------------------------
+local TabCopy = Window:Tab({ Title = "Copy Map", Icon = "map" })
+
+TabCopy:Section({ Title = "Info Map" })
+
+TabCopy:Paragraph({
+    Title = MAP_NAME,
+    Desc = "PlaceId: " .. tostring(PLACE_ID) .. "\nDisimpan ke: " .. (canUseFolder and ("workspace/" .. COPIER_FOLDER .. "/") or "workspace/"),
+})
+
+TabCopy:Section({ Title = "Map Copier Options" })
+
+local optSaveFull = true
+local optDecompile = false
+local optFileName = ""
+local currentFormat = ".rbxlx"
+
+TabCopy:Toggle({
+    Title = "Save Full Game",
+    Desc = "ON: semua map, UI, ReplicatedStorage & script. OFF: map saja (Workspace + Lighting)",
+    Value = true,
+    Default = true,
+    Callback = function(state) optSaveFull = state end,
+})
+
+TabCopy:Toggle({
+    Title = "Decompile Scripts",
+    Desc = "Baca isi LocalScript & ModuleScript (butuh decompile di executor)",
+    Value = false,
+    Default = false,
+    Callback = function(state) optDecompile = state end,
+})
+
+TabCopy:Input({
+    Title = "Nama File",
+    Desc = "Kosongkan = " .. cleanName(MAP_NAME):sub(1, 40) .. "_" .. tostring(PLACE_ID),
+    Placeholder = "Nama file (opsional)",
+    Callback = function(text) optFileName = text end,
+})
+
+TabCopy:Dropdown({
+    Title = "Format Output",
+    Desc = ".rbxlx = place (buka di Studio)  ·  .rbxmx = model",
+    Values = { ".rbxlx", ".rbxmx" },
+    Value = ".rbxlx",
+    Default = ".rbxlx",
+    Callback = function(opt)
+        if type(opt) == "table" then opt = opt[1] end
+        if opt == ".rbxlx" or opt == ".rbxmx" then currentFormat = opt end
+    end,
+})
+
+local StatusPara = TabCopy:Paragraph({
+    Title = "Status",
+    Desc = "Siap — tekan Copy / Save Map",
+})
+
+------------------------------------------------------------------
+-- TAB: Riwayat
+------------------------------------------------------------------
+local TabHist = Window:Tab({ Title = "Riwayat", Icon = "history" })
+TabHist:Section({ Title = "File Tersimpan" })
+local HistEmpty = TabHist:Paragraph({
+    Title = "Belum ada file",
+    Desc = "File yang berhasil disimpan akan muncul di sini.",
+})
+local histCount = 0
+
+local function addHistory(path, objCount, secs)
+    histCount += 1
+    if histCount == 1 then
+        setDesc(HistEmpty, "Total tersimpan sesi ini: 1 file")
+        pcall(function() HistEmpty:SetTitle("Riwayat Sesi") end)
+    else
+        setDesc(HistEmpty, "Total tersimpan sesi ini: " .. histCount .. " file")
+    end
+    pcall(function()
+        TabHist:Paragraph({
+            Title = "✅ " .. path,
+            Desc = tostring(objCount) .. " objek  ·  " .. secs .. " detik  ·  " .. os.date("%H:%M:%S"),
+        })
+    end)
+end
+
+------------------------------------------------------------------
+-- Tombol Copy / Save Map
+------------------------------------------------------------------
 local isCopying = false
 
-local function setStatus(msg, color)
-    if StatusLbl and StatusLbl.Parent then
-        StatusLbl.Text = msg
-        StatusLbl.TextColor3 = (color == C.Error or color == C.Success) and color or C.SubText
-    end
-    if StatusDot and StatusDot.Parent then
-        StatusDot.BackgroundColor3 = color or C.Success
-    end
-end
-
-local function setExecBusy(busy, label)
-    isCopying = busy
-    if ExecLbl and ExecLbl.Parent then
-        ExecLbl.Text = label or (busy and "MEMPROSES..." or "MULAI COPY MAP")
-    end
-    if ExecBtn and ExecBtn.Parent then
-        ExecGrad.Enabled = not busy
-        ExecBtn.BackgroundColor3 = busy and C.PanelHi or C.White
-    end
-end
-
-ExecBtn.Activated:Connect(function()
-    if isCopying then return end
-
-    local saveFull = cbFull.get()
-    local baseName = sanitizeFileName(NameInput.Text)
-    local fullPath = canUseFolder and (COPIER_FOLDER .. "/" .. baseName .. currentFormat) or (baseName .. currentFormat)
-
-    setExecBusy(true, "MEMINDAI...")
-    setStatus("Memindai " .. MAP_NAME .. "...", C.Red)
-    showNotification("NX Community", "Mulai mengekspor " .. baseName .. currentFormat, "loading", 2.5)
-
-    task.spawn(function()
-        local t0 = os.clock()
-        -- Save Full Game ON  = semua service
-        -- Save Full Game OFF = map saja (Workspace + Lighting)
-        local ok, result, errDetail = pcall(exportWithNXEngine, {
-            saveAll = saveFull,
-            ws = true,
-            lighting = true,
-            rs = false,
-            sg = false,
-            sps = false,
-            decompile = cbDecomp.get(),
-            format = currentFormat,
-            baseName = baseName,
-            fullPath = fullPath,
-        }, function(msg, pct)
-            setStatus(msg, C.Red)
-            if pct > 0 then
-                setExecBusy(true, "MENYIMPAN " .. tostring(pct) .. "%")
-            end
-        end)
-
-        local success, info = ok, result
-        if ok and result == false then
-            success = false
-            info = errDetail
-        elseif ok and result == true then
-            info = errDetail
+TabCopy:Button({
+    Title = "Copy / Save Map",
+    Desc = "Mulai simpan map ke folder workspace/" .. COPIER_FOLDER .. "/",
+    Icon = "download",
+    Callback = function()
+        if isCopying then
+            notify("Sabar", "Masih proses copy map...", "loader", 2)
+            return
         end
+        isCopying = true
 
-        if success and type(info) == "number" then
-            local elapsed = string.format("%.1f", os.clock() - t0)
-            setStatus("Selesai: " .. tostring(info) .. " objek (" .. elapsed .. " detik)", C.Success)
-            addHistory(fullPath, info, elapsed)
-            showNotification("Berhasil Disimpan!", fullPath .. " (" .. tostring(info) .. " objek)", "success", 4.5)
-        else
-            local errMsg = tostring(info):gsub("\n", " "):sub(1, 72)
-            setStatus("Gagal: " .. errMsg, C.Error)
-            warn("[NX Community Error]:", info)
-            showNotification("Export Gagal", errMsg, "error", 4.5)
-        end
+        local baseName = sanitizeFileName(optFileName)
+        local fullPath = canUseFolder and (COPIER_FOLDER .. "/" .. baseName .. currentFormat) or (baseName .. currentFormat)
 
-        setExecBusy(false)
-        task.delay(6, function()
-            if not isCopying and not isDestroyed then
-                setStatus(IDLE_STATUS, C.Success)
+        setDesc(StatusPara, "Memindai " .. MAP_NAME .. "...")
+        notify("NX Community", "Mulai mengekspor " .. baseName .. currentFormat, "loader", 2.5)
+
+        task.spawn(function()
+            local t0 = os.clock()
+            local ok, result, errDetail = pcall(exportWithNXEngine, {
+                saveAll = optSaveFull,
+                ws = true,
+                lighting = true,
+                rs = false,
+                sg = false,
+                sps = false,
+                decompile = optDecompile,
+                format = currentFormat,
+                baseName = baseName,
+                fullPath = fullPath,
+            }, function(msg)
+                setDesc(StatusPara, msg)
+            end)
+
+            local success, info = ok, result
+            if ok and result == false then
+                success = false
+                info = errDetail
+            elseif ok and result == true then
+                info = errDetail
             end
+
+            if success and type(info) == "number" then
+                local elapsed = string.format("%.1f", os.clock() - t0)
+                setDesc(StatusPara, "Selesai: " .. tostring(info) .. " objek (" .. elapsed .. " detik)\n" .. fullPath)
+                addHistory(fullPath, info, elapsed)
+                notify("Berhasil Disimpan!", fullPath .. " (" .. tostring(info) .. " objek)", "check", 5)
+            else
+                local errMsg = tostring(info):gsub("\n", " "):sub(1, 100)
+                setDesc(StatusPara, "Gagal: " .. errMsg)
+                warn("[NX Community Error]:", info)
+                notify("Export Gagal", errMsg, "x", 5)
+            end
+
+            isCopying = false
         end)
-    end)
-end)
+    end,
+})
+
+------------------------------------------------------------------
+-- TAB: Info
+------------------------------------------------------------------
+local TabInfo = Window:Tab({ Title = "Info", Icon = "info" })
+TabInfo:Section({ Title = "Dukungan Executor" })
+TabInfo:Paragraph({
+    Title = "Fungsi Executor",
+    Desc = "writefile: " .. mark(hasWriteFile)
+        .. "\nappendfile: " .. mark(hasAppendFile)
+        .. "\nmakefolder: " .. mark(hasMakeFolder)
+        .. "\ndecompile: " .. mark(decompileFn ~= nil),
+})
+TabInfo:Section({ Title = "Tentang" })
+TabInfo:Paragraph({
+    Title = "NX Community",
+    Desc = "Map Copier v1.0\nFile hasil copy ada di folder workspace executor kamu.",
+})
+
+------------------------------------------------------------------
+-- TAMBAH TAB BARU DI SINI. Contoh:
+--
+-- local TabBaru = Window:Tab({ Title = "Nama Tab", Icon = "star" })
+-- TabBaru:Section({ Title = "Judul Bagian" })
+-- TabBaru:Button({
+--     Title = "Nama Tombol",
+--     Desc = "Keterangan",
+--     Callback = function()
+--         -- isi fiturnya
+--     end,
+-- })
+-- TabBaru:Toggle({
+--     Title = "Nama Toggle",
+--     Value = false,
+--     Callback = function(state)
+--         -- state = true / false
+--     end,
+-- })
+------------------------------------------------------------------
+
+pcall(function() Window:SelectTab(1) end)
