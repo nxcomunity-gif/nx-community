@@ -634,6 +634,9 @@ local function shouldSkipInstance(inst, isWorkspaceRoot)
     if isWorkspaceRoot and Players:GetPlayerFromCharacter(inst) ~= nil then
         return true
     end
+    if inst.Name == "NX_BasecampClone" then
+        return true
+    end
     if inst == ScreenGui or inst == NotifGui then
         return true
     end
@@ -954,71 +957,18 @@ local Window = WindUI:CreateWindow({
     MaxSize = Vector2.new(1100, 720),    -- paling besar
 })
 
--- Tombol bawaan WindUI dimatikan, diganti tombol NX sendiri (selalu muncul, PC & HP)
+-- Tombol buka saat minimize (gaya pill + ikon geser), muncul di PC & HP
 pcall(function()
-    Window:EditOpenButton({ Enabled = false })
-end)
-
-------------------------------------------------------------------
--- Tombol NX melayang: klik = buka / tutup UI (bisa digeser)
-------------------------------------------------------------------
-local NXButtonGui = Instance.new("ScreenGui")
-NXButtonGui.Name = "NXCommunityToggle"
-NXButtonGui.ResetOnSpawn = false
-NXButtonGui.DisplayOrder = 999
-NXButtonGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-if UiParent:FindFirstChild("NXCommunityToggle") then UiParent.NXCommunityToggle:Destroy() end
-NXButtonGui.Parent = UiParent
-
-local NXBtn = Instance.new("TextButton")
-NXBtn.AnchorPoint = Vector2.new(0.5, 0.5)
-NXBtn.Size = UDim2.fromOffset(48, 48)
-NXBtn.Position = UDim2.new(0, 40, 0.5, 0)
-NXBtn.BackgroundColor3 = Color3.fromHex("#0b0b0d")
-NXBtn.AutoButtonColor = false
-NXBtn.Text = "NX"
-NXBtn.Font = Enum.Font.GothamBlack
-NXBtn.TextSize = 17
-NXBtn.TextColor3 = Color3.fromHex("#ef4444")
-NXBtn.Parent = NXButtonGui
-Instance.new("UICorner", NXBtn).CornerRadius = UDim.new(1, 0)
-local nxStroke = Instance.new("UIStroke", NXBtn)
-nxStroke.Color = Color3.fromHex("#dc2626")
-nxStroke.Thickness = 2
-nxStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-
-do
-    local dragging, dragStart, startPos, moved = false, nil, nil, false
-    NXBtn.InputBegan:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-            dragging, moved = true, false
-            dragStart, startPos = input.Position, NXBtn.Position
-            local conn
-            conn = input.Changed:Connect(function()
-                if input.UserInputState == Enum.UserInputState.End then
-                    dragging = false
-                    conn:Disconnect()
-                end
-            end)
-        end
-    end)
-    UserInputService.InputChanged:Connect(function(input)
-        if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
-            local d = input.Position - dragStart
-            if d.Magnitude > 5 then moved = true end
-            NXBtn.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
-        end
-    end)
-    NXBtn.Activated:Connect(function()
-        if moved then return end
-        pcall(function() Window:Toggle() end)
-    end)
-end
-
-pcall(function()
-    Window:OnDestroy(function()
-        if NXButtonGui then NXButtonGui:Destroy() end
-    end)
+    Window:EditOpenButton({
+        Title = "NX Community",
+        Icon = "map",
+        Enabled = true,
+        OnlyMobile = false,
+        Draggable = true,
+        CornerRadius = UDim.new(0, 10),
+        StrokeThickness = 2,
+        Color = ColorSequence.new(Color3.fromHex("#dc2626"), Color3.fromHex("#7f1111")),
+    })
 end)
 
 local function notify(title, content, icon, duration)
@@ -1184,6 +1134,221 @@ TabCopy:Button({
         end)
     end,
 })
+
+------------------------------------------------------------------
+-- TAB: Bypass Render (V2 + Streaming)
+------------------------------------------------------------------
+local LocalPlayer = Players.LocalPlayer
+local TabBypass = Window:Tab({ Title = "Bypass Render", Icon = "shield" })
+
+TabBypass:Section({ Title = "Bypass Render" })
+
+TabBypass:Paragraph({
+    Title = "Cara Pakai",
+    Desc = "1. Berdiri di Basecamp (BC), nyalakan Bypass V2.\n"
+        .. "2. Nyalakan Bypass Streaming (V2 otomatis ikut ON).\n"
+        .. "3. Jalan / naik sampai Puncak (Summit), semua jalur ikut ke-render.\n"
+        .. "4. Sudah di Puncak? MATIKAN dua-duanya, lalu Copy Map.\n"
+        .. "Catatan: cuma buat render, bukan auto summit.",
+})
+
+local bypassV2On = false
+local streamingOn = false
+local basecampCF = nil
+local bcClone = nil
+local pathPoints = {}
+local toggleV2Obj, toggleStreamObj
+local syncing = false
+local POINT_GAP = 120 -- jarak antar titik render (stud)
+
+local BypassStatus = TabBypass:Paragraph({
+    Title = "Status Bypass",
+    Desc = "OFF",
+})
+
+local function getHRP()
+    local char = LocalPlayer.Character
+    return char and char:FindFirstChild("HumanoidRootPart")
+end
+
+local function streamAround(pos)
+    pcall(function()
+        LocalPlayer:RequestStreamAroundAsync(pos, 4)
+    end)
+end
+
+local function refreshBypassStatus()
+    local txt
+    if not bypassV2On then
+        txt = "OFF"
+    else
+        txt = "Bypass V2: ON (BC terkunci)"
+        if streamingOn then
+            txt = txt .. "\nStreaming: ON | Titik render: " .. tostring(#pathPoints)
+        else
+            txt = txt .. "\nStreaming: OFF"
+        end
+    end
+    if not workspace.StreamingEnabled then
+        txt = txt .. "\n(Map ini tidak pakai StreamingEnabled, semua sudah ke-render)"
+    end
+    setDesc(BypassStatus, txt)
+end
+
+local function makeBasecampClone(cf)
+    local char = LocalPlayer.Character
+    if not char then return end
+    local oldArch = char.Archivable
+    char.Archivable = true
+    local ok, clone = pcall(function() return char:Clone() end)
+    char.Archivable = oldArch
+    if not ok or not clone then return end
+    clone.Name = "NX_BasecampClone"
+    for _, d in ipairs(clone:GetDescendants()) do
+        if d:IsA("BaseScript") or d:IsA("ModuleScript") or d:IsA("Sound") then
+            d:Destroy()
+        elseif d:IsA("BasePart") then
+            d.Anchored = true
+            d.CanCollide = false
+            d.CanTouch = false
+            d.CanQuery = false
+        end
+    end
+    local hum = clone:FindFirstChildOfClass("Humanoid")
+    if hum then
+        hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+        hum.PlatformStand = true
+    end
+    pcall(function() clone:PivotTo(cf) end)
+    clone.Parent = workspace
+    return clone
+end
+
+local function setStreaming(state) end -- diisi di bawah
+
+local function setBypassV2(state)
+    if state == bypassV2On then return end
+    if state then
+        local hrp = getHRP()
+        if not hrp then
+            notify("Bypass V2", "Karakter belum ada, coba lagi.", "x", 3)
+            if toggleV2Obj then syncing = true pcall(function() toggleV2Obj:Set(false, false) end) syncing = false end
+            return
+        end
+        bypassV2On = true
+        basecampCF = hrp.CFrame
+        bcClone = makeBasecampClone(basecampCF)
+        task.spawn(function()
+            while bypassV2On and basecampCF do
+                streamAround(basecampCF.Position)
+                task.wait(3)
+            end
+        end)
+        notify("Bypass V2 ON", "Basecamp dikunci di posisi sekarang", "shield", 3)
+    else
+        bypassV2On = false
+        if streamingOn then setStreaming(false) end
+        if bcClone then bcClone:Destroy() bcClone = nil end
+        basecampCF = nil
+        notify("Bypass V2 OFF", "Clone basecamp dihapus", "shield", 3)
+    end
+    refreshBypassStatus()
+end
+
+setStreaming = function(state)
+    if state == streamingOn then return end
+    if state then
+        -- Streaming butuh V2 dulu -> auto nyalakan V2
+        if not bypassV2On then
+            setBypassV2(true)
+            if not bypassV2On then
+                if toggleStreamObj then syncing = true pcall(function() toggleStreamObj:Set(false, false) end) syncing = false end
+                return
+            end
+            if toggleV2Obj then syncing = true pcall(function() toggleV2Obj:Set(true, false) end) syncing = false end
+        end
+        streamingOn = true
+        table.clear(pathPoints)
+        if basecampCF then table.insert(pathPoints, basecampCF.Position) end
+
+        -- catat jalur tiap POINT_GAP stud
+        task.spawn(function()
+            while streamingOn do
+                local hrp = getHRP()
+                if hrp then
+                    local last = pathPoints[#pathPoints]
+                    if not last or (hrp.Position - last).Magnitude >= POINT_GAP then
+                        table.insert(pathPoints, hrp.Position)
+                        refreshBypassStatus()
+                    end
+                end
+                task.wait(0.5)
+            end
+        end)
+
+        -- render ulang semua titik dari BC sampai posisi sekarang
+        task.spawn(function()
+            while streamingOn do
+                for i = 1, #pathPoints do
+                    if not streamingOn then break end
+                    streamAround(pathPoints[i])
+                    task.wait(0.25)
+                end
+                task.wait(1)
+            end
+        end)
+        notify("Streaming ON", "Jalur BC -> Puncak akan tetap ke-render", "radio", 3)
+    else
+        streamingOn = false
+        if toggleStreamObj then syncing = true pcall(function() toggleStreamObj:Set(false, false) end) syncing = false end
+        notify("Streaming OFF", "Render jalur berhenti", "radio", 3)
+    end
+    refreshBypassStatus()
+end
+
+toggleV2Obj = TabBypass:Toggle({
+    Title = "Bypass V2 (Clone Basecamp)",
+    Desc = "Bikin klon diam di posisi awal (BC) buat tahan render",
+    Value = false,
+    Default = false,
+    Callback = function(state)
+        if syncing then return end
+        setBypassV2(state)
+    end,
+})
+
+toggleStreamObj = TabBypass:Toggle({
+    Title = "Bypass Streaming",
+    Desc = "Render semua jalur BC sampai Puncak. Otomatis nyalakan Bypass V2",
+    Value = false,
+    Default = false,
+    Callback = function(state)
+        if syncing then return end
+        setStreaming(state)
+    end,
+})
+
+TabBypass:Button({
+    Title = "Matikan Semua (Sudah di Puncak)",
+    Desc = "Matikan Bypass V2 + Streaming sekaligus",
+    Icon = "power",
+    Callback = function()
+        if bypassV2On then
+            if toggleV2Obj then syncing = true pcall(function() toggleV2Obj:Set(false, false) end) syncing = false end
+            setBypassV2(false)
+        end
+    end,
+})
+
+refreshBypassStatus()
+
+pcall(function()
+    Window:OnDestroy(function()
+        streamingOn = false
+        bypassV2On = false
+        if bcClone then bcClone:Destroy() end
+    end)
+end)
 
 ------------------------------------------------------------------
 -- TAB: Info
