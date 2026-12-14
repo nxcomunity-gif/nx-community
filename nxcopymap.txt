@@ -3767,9 +3767,7 @@ local function makeTab(name, label, titleText, infoText)
     tabs[name] = { btn = btn, ind = ind, title = titleText, info = infoText }
     pages[name] = page
     if name ~= "key" and not KEYCFG.verified then
-        btn.TextTransparency = 0.6
-        btn.Text = label .. "  (TERKUNCI)"
-        tabs[name].label = label
+        btn.Visible = false
     end
     btn.MouseButton1Click:Connect(function() selectTab(name) end)
     return page
@@ -3824,7 +3822,7 @@ do
         Size = UDim2.new(1, -24, 0, 30), Position = UDim2.fromOffset(12, 116),
         BackgroundTransparency = 1, Font = Enum.Font.Gotham, TextSize = 10, TextColor3 = DIM,
         TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top,
-        Text = "Semua tab terkunci sampai key benar.", Parent = keyCard,
+        Text = "Tab lain muncul setelah key benar.", Parent = keyCard,
     })
     local function setKeyStatus(t, warna)
         keyStatus.Text = t
@@ -3841,7 +3839,7 @@ do
     })
 
     KEYCFG.onLocked = function()
-        setKeyStatus("Tab masih terkunci. Verifikasi key dulu.", BAD)
+        setKeyStatus("Verifikasi key dulu.", BAD)
     end
 
     local function trim(s) return (tostring(s or ""):gsub("^%s+", ""):gsub("%s+$", "")) end
@@ -3879,8 +3877,7 @@ do
         KEYCFG.verified = true
         for n, t in pairs(tabs) do
             if n ~= "key" then
-                t.btn.TextTransparency = 0
-                if t.label then t.btn.Text = t.label end
+                t.btn.Visible = true
             end
         end
         local kt = tabs.key
