@@ -45,9 +45,12 @@ local KEYCFG = {
     -- true = key disimpan, jadi tidak perlu masukin key lagi selama key masih valid.
     SAVE_KEY = true,
     SAVE_FILE = FOLDER .. "/key.txt",
+    -- false = tanpa key (semua tab langsung terbuka). Ganti ke true kalau mau pakai key lagi.
+    ENABLED = false,
     verified = false,
     onLocked = nil,
 }
+KEYCFG.verified = not KEYCFG.ENABLED
 
 local envTable = (type(getgenv) == "function" and getgenv()) or _G
 local decompileFn = (type(decompile) == "function" and decompile)
@@ -3791,7 +3794,7 @@ local function makeCard(parent, y, h, label)
 end
 
 -- ===== Tab: KEY (wajib verifikasi dulu) =====
-do
+if KEYCFG.ENABLED then
     local keyPage = makeTab("key", "KEY", "VERIFIKASI KEY",
         "Masukkan key untuk membuka semua tab. Belum punya key? Tekan GET KEY.")
 
@@ -4789,8 +4792,12 @@ do
     end)
 end
 
-selectTab("key")
-pcall(function() KEYCFG.tryAutoLogin() end)
+if KEYCFG.ENABLED then
+    selectTab("key")
+    pcall(function() KEYCFG.tryAutoLogin() end)
+else
+    selectTab("copy")
+end
 
 -- ===== Minimize -> pill kecil =====
 local mini = new("Frame", {
