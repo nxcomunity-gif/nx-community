@@ -3945,12 +3945,12 @@ end
 
 -- ===== Tab: COPY MAP =====
 local copyPage = makeTab("copy", "COPY MAP", "COPY MAP",
-    "Header NX + DC di tiap script. StarterPlayer, SS & SSS ikut (isi server tidak terlihat dari client). Terrain ikut di .RBXL.")
+    "Semua ikut otomatis, tidak perlu pilih apa-apa. Di BC: RENDER DARI BC, lalu MULAI COPY.")
 
 local optCard  = makeCard(copyPage, 0, 104, "FORMAT & OPSI")
 local progCard = makeCard(copyPage, 112, 172, "PROGRESS")
 
-local selectedFormat = ".rbxm"
+local selectedFormat = ".rbxl"
 local fmtRow = new("Frame", {
     Size = UDim2.new(1, -24, 0, 30), Position = UDim2.fromOffset(12, 30),
     BackgroundTransparency = 1, Parent = optCard,
@@ -3958,16 +3958,16 @@ local fmtRow = new("Frame", {
 
 local btnRbxm = new("TextButton", {
     Size = UDim2.new(0.5, -4, 1, 0), Position = UDim2.fromOffset(0, 0),
-    BackgroundColor3 = ACCENT, Text = ".RBXM (Model)",
-    Font = Enum.Font.GothamBold, TextSize = 11, TextColor3 = INK,
+    BackgroundColor3 = PANEL, Text = ".RBXM (Model)",
+    Font = Enum.Font.GothamBold, TextSize = 11, TextColor3 = DIM,
     AutoButtonColor = true, Parent = fmtRow,
 })
 corner(btnRbxm, 8)
 
 local btnRbxl = new("TextButton", {
     Size = UDim2.new(0.5, -4, 1, 0), Position = UDim2.new(0.5, 4, 0, 0),
-    BackgroundColor3 = PANEL, Text = ".RBXL (Map)",
-    Font = Enum.Font.GothamBold, TextSize = 11, TextColor3 = DIM,
+    BackgroundColor3 = ACCENT, Text = ".RBXL (Map)",
+    Font = Enum.Font.GothamBold, TextSize = 11, TextColor3 = INK,
     AutoButtonColor = true, Parent = fmtRow,
 })
 corner(btnRbxl, 8)
@@ -5974,9 +5974,11 @@ startBtn.MouseButton1Click:Connect(mulaiCopy)
 
 ----------------------------------------------------------------------
 -- Tab: EXPLORER (lihat isi game seperti explorer, lalu copy / save
--- objek yang dipilih ke .rbxm)
+-- objek yang dipilih ke .rbxm). Disembunyikan supaya tidak membingungkan;
+-- ganti SHOW_EXPLORER jadi true kalau mau dipakai lagi.
 ----------------------------------------------------------------------
-do
+local SHOW_EXPLORER = false
+if SHOW_EXPLORER then
     local exPage = makeTab("explorer", "EXPLORER", "EXPLORER",
         "Lihat isi game. Tekan +/- untuk buka folder, pilih objek, lalu SAVE .RBXM untuk copy objek itu saja.")
 
