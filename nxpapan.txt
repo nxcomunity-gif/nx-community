@@ -120,6 +120,17 @@ local function looksSign(name)
 end
 
 local captured = nil
+local capturedScore = -1
+local function argsHaveString(args)
+    for _, v in pairs(args) do if type(v) == "string" and #v > 0 then return true end end
+    return false
+end
+local function nameScore(n)
+    n = n:lower()
+    if n:find("changesign") or n:find("settext") or n:find("setsign") or n:find("changetext") then return 3 end
+    if n:find("sign") or n:find("text") or n:find("teks") or n:find("papan") or n:find("board") then return 2 end
+    return 1
+end
 local function getNamecall()
     local f = getnamecallmethod or get_namecall_method
     if type(f) == "function" then return f() end
@@ -134,8 +145,14 @@ pcall(function()
             local m = getNamecall()
             if m == "FireServer" or m == "InvokeServer" then
                 local cls = self.ClassName
-                if (cls == "RemoteEvent" or cls == "RemoteFunction" or cls == "UnreliableRemoteEvent") and looksSign(self.Name) then
-                    captured = { remote = self, method = m, args = args }
+                if (cls == "RemoteEvent" or cls == "RemoteFunction" or cls == "UnreliableRemoteEvent")
+                    and looksSign(self.Name) and argsHaveString(args) then
+                    -- hanya rekam yang membawa teks; pilih nama yang paling "set text"
+                    local sc = nameScore(self.Name)
+                    if sc >= capturedScore then
+                        capturedScore = sc
+                        captured = { remote = self, method = m, args = args }
+                    end
                 end
             end
         end)
@@ -165,6 +182,33 @@ local function findSignRemotes()
         end
     end
     return out
+end
+
+local function applyUpdate()
+    -- panggil remote "update/refresh/apply" sign tanpa teks, biar perubahan diterapkan
+    local char = LocalPlayer.Character
+    local roots = {}
+    if char then roots[#roots + 1] = char end
+    local mine = Workspace:FindFirstChild(LocalPlayer.Name)
+    if mine then roots[#roots + 1] = mine end
+    roots[#roots + 1] = ReplicatedStorage
+    for _, r in ipairs(roots) do
+        local okD, descs = pcall(function() return r:GetDescendants() end)
+        if okD then
+            for _, d in ipairs(descs) do
+                if d:IsA("RemoteEvent") or d:IsA("RemoteFunction") or d:IsA("UnreliableRemoteEvent") then
+                    local n = d.Name:lower()
+                    if n:find("update") or n:find("refresh") or n:find("apply") then
+                        if looksSign(d.Name) or n:find("sign") then
+                            pcall(function()
+                                if d:IsA("RemoteFunction") then d:InvokeServer() else d:FireServer() end
+                            end)
+                        end
+                    end
+                end
+            end
+        end
+    end
 end
 
 local function replay(text)
@@ -212,6 +256,7 @@ setBtn.MouseButton1Click:Connect(function()
     task.spawn(function()
         if captured and captured.remote and captured.remote.Parent then
             local ok = replay(text)
+            pcall(applyUpdate)
             setBtn.Text = "SET TEKS"
             if ok then
                 setStatus("Terkirim (" .. clean(captured.remote.Name) .. "). Cek papan kamu.", GOOD)
@@ -221,6 +266,7 @@ setBtn.MouseButton1Click:Connect(function()
             return
         end
         local ok, n = fireDirect(text)
+        pcall(applyUpdate)
         setBtn.Text = "SET TEKS"
         if ok then
             setStatus(("Dikirim ke %d remote papan. Belum berubah? Di game pilih 1 teks preset sekali, lalu SET TEKS lagi (biar terekam pas)."):format(n), ACCENT2)
