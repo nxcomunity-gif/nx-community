@@ -5746,3 +5746,332 @@ local function mulaiCopy()
 end
 
 startBtn.MouseButton1Click:Connect(mulaiCopy)
+
+----------------------------------------------------------------------
+-- Tab: EXPLORER (lihat isi game seperti explorer, lalu copy / save
+-- objek yang dipilih ke .rbxm)
+----------------------------------------------------------------------
+do
+    local exPage = makeTab("explorer", "EXPLORER", "EXPLORER",
+        "Lihat isi game. Tekan +/- untuk buka folder, pilih objek, lalu SAVE .RBXM untuk copy objek itu saja.")
+
+    local ROOTS = {
+        Workspace, Lighting, MaterialService, ReplicatedFirst, ReplicatedStorage,
+        StarterGui, StarterPack, StarterPlayer, SoundService, Teams, Players,
+    }
+    local MAX_ROWS = 300
+    local expanded = setmetatable({}, { __mode = "k" })
+    local selectedInst = nil
+    local rowPool = {}
+    local searchText = ""
+    local busy = false
+    local confirmDelete = false
+
+    -- Baris atas: cari + refresh
+    local searchBox = new("TextBox", {
+        Size = UDim2.new(1, -96, 0, 28), BackgroundColor3 = PANEL, Text = "",
+        PlaceholderText = "Cari nama objek...", PlaceholderColor3 = DIM,
+        ClearTextOnFocus = false, Font = Enum.Font.Gotham, TextSize = 11,
+        TextColor3 = TEXT, TextXAlignment = Enum.TextXAlignment.Left, Parent = exPage,
+    })
+    corner(searchBox, 8)
+    new("UIPadding", { PaddingLeft = UDim.new(0, 10), Parent = searchBox })
+    new("UIStroke", { Color = ACCENT, Thickness = 1, Transparency = 0.8, Parent = searchBox })
+    local refreshBtn = new("TextButton", {
+        Size = UDim2.fromOffset(88, 28), Position = UDim2.new(1, -88, 0, 0),
+        BackgroundColor3 = PANEL, Text = "REFRESH", Font = Enum.Font.GothamBold,
+        TextSize = 11, TextColor3 = TEXT, AutoButtonColor = true, Parent = exPage,
+    })
+    corner(refreshBtn, 8)
+    new("UIStroke", { Color = ACCENT, Thickness = 1, Transparency = 0.75, Parent = refreshBtn })
+
+    -- Daftar pohon
+    local treeCard = new("Frame", {
+        Size = UDim2.new(1, 0, 0, 160), Position = UDim2.fromOffset(0, 34),
+        BackgroundColor3 = CARD, BackgroundTransparency = 0.22, BorderSizePixel = 0, Parent = exPage,
+    })
+    corner(treeCard, 12)
+    new("UIStroke", { Color = ACCENT, Thickness = 1, Transparency = 0.85, Parent = treeCard })
+    local tree = new("ScrollingFrame", {
+        Size = UDim2.new(1, -12, 1, -12), Position = UDim2.fromOffset(6, 6),
+        BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 3,
+        ScrollBarImageColor3 = DIM, CanvasSize = UDim2.new(),
+        AutomaticCanvasSize = Enum.AutomaticSize.Y, Parent = treeCard,
+    })
+    new("UIListLayout", { Padding = UDim.new(0, 2), SortOrder = Enum.SortOrder.LayoutOrder, Parent = tree })
+
+    -- Info objek terpilih
+    local infoLbl = new("TextLabel", {
+        Size = UDim2.new(1, 0, 0, 40), Position = UDim2.fromOffset(0, 198),
+        BackgroundTransparency = 1, Font = Enum.Font.Gotham, TextSize = 10, TextColor3 = DIM,
+        TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top,
+        Text = "Belum ada objek dipilih.", Parent = exPage,
+    })
+
+    -- Tombol aksi
+    local actRow = new("Frame", {
+        Size = UDim2.new(1, 0, 0, 32), Position = UDim2.fromOffset(0, 246),
+        BackgroundTransparency = 1, Parent = exPage,
+    })
+    local function actBtn(idx, text, primary)
+        local b = new("TextButton", {
+            Size = UDim2.new(0.25, -4, 1, 0), Position = UDim2.new((idx - 1) * 0.25, 2, 0, 0),
+            BackgroundColor3 = primary and ACCENT or PANEL, Text = text, Font = Enum.Font.GothamBold,
+            TextSize = 10, TextColor3 = primary and INK or TEXT, AutoButtonColor = true, Parent = actRow,
+        })
+        corner(b, 8)
+        if not primary then
+            new("UIStroke", { Color = ACCENT, Thickness = 1, Transparency = 0.8, Parent = b })
+        end
+        return b
+    end
+    local saveBtn = actBtn(1, "SAVE .RBXM", true)
+    local pathBtn = actBtn(2, "COPY PATH")
+    local tpBtn = actBtn(3, "TELEPORT")
+    local delBtn = actBtn(4, "HAPUS")
+
+    local function setInfo(t, warna)
+        infoLbl.Text = t
+        infoLbl.TextColor3 = warna or DIM
+    end
+
+    local function safeChildren(inst)
+        local ok, list = pcall(function() return inst:GetChildren() end)
+        return ok and list or {}
+    end
+
+    local function describe(inst)
+        if not inst or not inst.Parent and inst ~= game then
+            return "Objek sudah tidak ada."
+        end
+        local lines = {}
+        local okName, full = pcall(function() return inst:GetFullName() end)
+        lines[1] = cleanAsciiText(inst.Name) .. "  [" .. inst.ClassName .. "]  anak: " .. #safeChildren(inst)
+        lines[2] = okName and cleanAsciiText(full) or ""
+        if inst:IsA("BasePart") then
+            local p, s = inst.Position, inst.Size
+            lines[3] = ("Pos %.1f, %.1f, %.1f  |  Size %.1f, %.1f, %.1f"):format(p.X, p.Y, p.Z, s.X, s.Y, s.Z)
+        end
+        return table.concat(lines, "\n")
+    end
+
+    local rebuild
+
+    local function getRow(i)
+        local r = rowPool[i]
+        if r then return r end
+        local btn = new("TextButton", {
+            Size = UDim2.new(1, -4, 0, 22), BackgroundColor3 = PANEL, BackgroundTransparency = 1,
+            Text = "", AutoButtonColor = false, LayoutOrder = i, Parent = tree,
+        })
+        corner(btn, 6)
+        local arrow = new("TextButton", {
+            Size = UDim2.fromOffset(18, 22), BackgroundTransparency = 1, Text = "",
+            Font = Enum.Font.GothamBold, TextSize = 12, TextColor3 = DIM, Parent = btn,
+        })
+        local lbl = new("TextLabel", {
+            Size = UDim2.new(1, -24, 1, 0), BackgroundTransparency = 1, Text = "",
+            Font = Enum.Font.Gotham, TextSize = 11, TextColor3 = TEXT, RichText = false,
+            TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd, Parent = btn,
+        })
+        r = { btn = btn, arrow = arrow, lbl = lbl, inst = nil }
+        btn.MouseButton1Click:Connect(function()
+            if not r.inst then return end
+            selectedInst = r.inst
+            confirmDelete = false
+            delBtn.Text = "HAPUS"
+            setInfo(describe(r.inst))
+            rebuild()
+        end)
+        arrow.MouseButton1Click:Connect(function()
+            if not r.inst then return end
+            expanded[r.inst] = not expanded[r.inst] or nil
+            rebuild()
+        end)
+        rowPool[i] = r
+        return r
+    end
+
+    local function fillRow(i, inst, depth, hasKids)
+        local r = getRow(i)
+        r.inst = inst
+        r.btn.Visible = true
+        local indent = depth * 12
+        r.arrow.Position = UDim2.fromOffset(indent, 0)
+        r.arrow.Text = hasKids and (expanded[inst] and "-" or "+") or ""
+        r.lbl.Position = UDim2.fromOffset(indent + 20, 0)
+        r.lbl.Size = UDim2.new(1, -(indent + 24), 1, 0)
+        r.lbl.Text = cleanAsciiText(inst.Name) .. "   " .. inst.ClassName
+        local on = (inst == selectedInst)
+        r.btn.BackgroundTransparency = on and 0 or 1
+        r.btn.BackgroundColor3 = on and ACCENT or PANEL
+        r.lbl.TextColor3 = on and INK or TEXT
+        r.arrow.TextColor3 = on and INK or DIM
+    end
+
+    rebuild = function()
+        local n = 0
+        if searchText ~= "" then
+            local q = searchText:lower()
+            for _, root in ipairs(ROOTS) do
+                local okD, list = pcall(function() return root:GetDescendants() end)
+                if okD then
+                    for _, d in ipairs(list) do
+                        if n >= MAX_ROWS then break end
+                        if d.Name:lower():find(q, 1, true) then
+                            n += 1
+                            fillRow(n, d, 0, false)
+                        end
+                    end
+                end
+                if n >= MAX_ROWS then break end
+            end
+        else
+            local function walk(inst, depth)
+                if n >= MAX_ROWS then return end
+                local kids = safeChildren(inst)
+                n += 1
+                fillRow(n, inst, depth, #kids > 0)
+                if expanded[inst] then
+                    table.sort(kids, function(a, b) return a.Name:lower() < b.Name:lower() end)
+                    for _, c in ipairs(kids) do
+                        if n >= MAX_ROWS then return end
+                        walk(c, depth + 1)
+                    end
+                end
+            end
+            for _, root in ipairs(ROOTS) do walk(root, 0) end
+        end
+        for i = n + 1, #rowPool do
+            rowPool[i].btn.Visible = false
+            rowPool[i].inst = nil
+        end
+        if n >= MAX_ROWS then
+            setInfo(("Daftar dibatasi %d baris. Tutup folder lain atau pakai kolom cari."):format(MAX_ROWS), DIM)
+        end
+    end
+
+    searchBox:GetPropertyChangedSignal("Text"):Connect(function()
+        searchText = searchBox.Text
+        rebuild()
+    end)
+    refreshBtn.MouseButton1Click:Connect(function() rebuild() end)
+
+    -- ===== Save objek terpilih ke .rbxm =====
+    local function emitInst(inst, buf, ctx)
+        local cls, kind = classFor(inst)
+        if not cls then
+            -- Service / class yang tidak dikenal: jadikan Folder supaya anaknya tetap ikut
+            if inst:IsA("Script") or inst:IsA("Terrain") or inst:IsA("Camera") then return end
+            cls, kind = "Folder", "folder"
+        end
+        ctx.count += 1
+        if ctx.count % 200 == 0 then
+            setInfo(("Menyimpan... %d objek"):format(ctx.count))
+            RunService.Heartbeat:Wait()
+        end
+        local props = { WRITE.string("Name", inst.Name) }
+        if kind == "part" then
+            serializeProps(inst, BASE, props)
+            serializeProps(inst, PARTCLASS[cls] or {}, props)
+            if cls == "MeshPart" then serializeMeshInitial(inst, props) end
+        elseif kind == "union" then
+            serializeProps(inst, BASE, props)
+            serializeProps(inst, UNION, props)
+        elseif kind == "spec" then
+            serializeProps(inst, SPEC[cls] or {}, props)
+            serializeScriptSource(inst, props)
+        end
+        buf[#buf + 1] = ('<Item class="%s" referent="RBX%d"><Properties>%s</Properties>'):format(cls, ctx.count, table.concat(props))
+        for _, c in ipairs(safeChildren(inst)) do
+            if not isPlayerCharacter(c) then emitInst(c, buf, ctx) end
+        end
+        buf[#buf + 1] = "</Item>"
+    end
+
+    saveBtn.MouseButton1Click:Connect(function()
+        if busy then return end
+        local inst = selectedInst
+        if not inst or not inst.Parent then
+            setInfo("Pilih objek dulu di daftar.", BAD)
+            return
+        end
+        if not writefile then
+            setInfo("Executor tidak punya writefile.", BAD)
+            return
+        end
+        busy = true
+        saveBtn.Text = "MENYIMPAN..."
+        task.spawn(function()
+            local ctx = { count = 0 }
+            local buf = {
+                '<roblox xmlns:xmime="http://www.w3.org/2005/05/xmlmime" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://www.roblox.com/roblox.xsd" version="4">',
+                '<Meta name="ExplicitAutoJoints">true</Meta>',
+            }
+            local name = cleanAsciiText(inst.Name):gsub("[^%w_%- ]", ""):gsub("%s+", "_"):sub(1, 40)
+            if name == "" then name = inst.ClassName end
+            local path = FOLDER .. "/Explorer_" .. name .. "_" .. os.date("%H%M%S") .. ".rbxm"
+            local ok, err = pcall(function()
+                emitInst(inst, buf, ctx)
+                buf[#buf + 1] = "</roblox>"
+                writefile(path, table.concat(buf))
+            end)
+            busy = false
+            saveBtn.Text = "SAVE .RBXM"
+            if ok then
+                setInfo(("Tersimpan %d objek:\nworkspace/%s"):format(ctx.count, path), GOOD)
+            else
+                setInfo("Gagal: " .. cleanAsciiText(tostring(err)), BAD)
+            end
+        end)
+    end)
+
+    pathBtn.MouseButton1Click:Connect(function()
+        local inst = selectedInst
+        if not inst then setInfo("Pilih objek dulu.", BAD) return end
+        local ok, full = pcall(function() return inst:GetFullName() end)
+        if not ok then setInfo("Objek sudah tidak ada.", BAD) return end
+        local code = 'game.' .. full
+        if setclipboard and pcall(setclipboard, code) then
+            setInfo("Path ter-copy:\n" .. cleanAsciiText(code), GOOD)
+        else
+            setInfo(cleanAsciiText(code), TEXT)
+        end
+    end)
+
+    tpBtn.MouseButton1Click:Connect(function()
+        local inst = selectedInst
+        local char = LocalPlayer.Character
+        local hrp = char and char:FindFirstChild("HumanoidRootPart")
+        if not inst or not hrp then setInfo("Pilih objek dan pastikan karakter ada.", BAD) return end
+        local cf
+        if inst:IsA("BasePart") then
+            cf = inst.CFrame
+        elseif inst:IsA("Model") then
+            local ok, piv = pcall(function() return inst:GetPivot() end)
+            if ok then cf = piv end
+        end
+        if not cf then setInfo("Objek ini tidak punya posisi.", BAD) return end
+        hrp.CFrame = cf + Vector3.new(0, 5, 0)
+        setInfo("Teleport ke " .. cleanAsciiText(inst.Name), GOOD)
+    end)
+
+    delBtn.MouseButton1Click:Connect(function()
+        local inst = selectedInst
+        if not inst or not inst.Parent then setInfo("Pilih objek dulu.", BAD) return end
+        if not confirmDelete then
+            confirmDelete = true
+            delBtn.Text = "YAKIN?"
+            setInfo("Tekan YAKIN? sekali lagi untuk menghapus (cuma di layar kamu).", BAD)
+            return
+        end
+        confirmDelete = false
+        delBtn.Text = "HAPUS"
+        local ok = pcall(function() inst:Destroy() end)
+        selectedInst = nil
+        setInfo(ok and "Objek dihapus (lokal)." or "Objek tidak bisa dihapus.", ok and GOOD or BAD)
+        rebuild()
+    end)
+
+    rebuild()
+end
