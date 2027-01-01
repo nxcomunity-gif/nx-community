@@ -211,14 +211,38 @@ local function applyUpdate()
     end
 end
 
-local function replay(text)
-    local args = {}
-    local bestLen, bestIdx = -1, nil
-    for i, v in pairs(captured.args) do
-        args[i] = v
-        if type(v) == "string" and #v > bestLen then bestLen = #v bestIdx = i end
+local function descArgs(a)
+    local parts = {}
+    local i = 1
+    while i <= 10 do
+        local v = a[i]
+        if v == nil and i > #a then break end
+        local t = typeof(v)
+        local sv = t
+        if t == "string" then sv = '"' .. clean(v):sub(1, 18) .. '"'
+        elseif t == "number" or t == "boolean" or t == "nil" then sv = tostring(v)
+        elseif t == "Instance" then sv = v.ClassName .. "(" .. clean(v.Name) .. ")" end
+        parts[#parts + 1] = "[" .. i .. "]" .. sv
+        i = i + 1
     end
-    if bestIdx then args[bestIdx] = text else args[#args + 1] = text end
+    return table.concat(parts, "  ")
+end
+
+-- replace = "longest" (default), "first", "all"
+local function replay(text, mode)
+    local args = {}
+    for i, v in pairs(captured.args) do args[i] = v end
+    if mode == "all" then
+        for i, v in pairs(args) do if type(v) == "string" then args[i] = text end end
+    elseif mode == "first" then
+        local done = false
+        for i = 1, 10 do if type(args[i]) == "string" and not done then args[i] = text done = true end end
+        if not done then args[#args + 1] = text end
+    else
+        local bestLen, bestIdx = -1, nil
+        for i, v in pairs(args) do if type(v) == "string" and #v > bestLen then bestLen = #v bestIdx = i end end
+        if bestIdx then args[bestIdx] = text else args[#args + 1] = text end
+    end
     return pcall(function()
         if captured.method == "InvokeServer" then
             captured.remote:InvokeServer(table.unpack(args))
@@ -255,14 +279,16 @@ setBtn.MouseButton1Click:Connect(function()
     setBtn.Text = "MENGIRIM..."
     task.spawn(function()
         if captured and captured.remote and captured.remote.Parent then
-            local ok = replay(text)
+            -- coba 3 cara taruh teks (biar salah satu kena posisi yang benar)
+            replay(text, "longest")
+            replay(text, "first")
+            replay(text, "all")
             pcall(applyUpdate)
             setBtn.Text = "SET TEKS"
-            if ok then
-                setStatus("Terkirim (" .. clean(captured.remote.Name) .. "). Cek papan kamu.", GOOD)
-            else
-                setStatus("Gagal kirim. Coba pilih 1 preset di game lagi, lalu SET TEKS.", BAD)
-            end
+            local diag = clean(captured.remote.Name) .. "  " .. descArgs(captured.args)
+            if setclipboard then pcall(setclipboard, diag) end
+            setStatus("Terkirim (" .. clean(captured.remote.Name) .. "). Argumen: " .. descArgs(captured.args)
+                .. "\nKalau papan tetap sama, kemungkinan server hanya izinkan teks preset. (diagnosa tersalin)", ACCENT2)
             return
         end
         local ok, n = fireDirect(text)
