@@ -5123,7 +5123,7 @@ _copyOk, NXCopy = pcall(function()
         __call = function() return Stub end,
     })
     local ACCENT, PANEL, TEXT, INK, GOOD, BAD, DIM = Stub, Stub, Stub, Stub, Stub, Stub, Stub
-    local startBtn, resetBtn, decRow, btnRbxm, btnRbxl, barFill, gui = Stub, Stub, Stub, Stub, Stub, Stub, Stub
+    local startBtn, resetBtn, decRow, btnRbxm, btnRbxl, barFill, gui, closeBtn = Stub, Stub, Stub, Stub, Stub, Stub, Stub, Stub
     local pct, running, alive = 0, false, true
     local selectedFormat = ".rbxl"
     local decompileEnabled = false
