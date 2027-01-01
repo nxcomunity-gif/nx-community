@@ -640,7 +640,7 @@ new("TextLabel", {
     TextXAlignment = Enum.TextXAlignment.Left, Parent = body,
 })
 local propLbl = new("TextLabel", {
-    Size = UDim2.new(1, -16, 0, 74), Position = UDim2.fromOffset(8, propTop + 22), BackgroundTransparency = 1,
+    Size = UDim2.new(1, -16, 0, 60), Position = UDim2.fromOffset(8, propTop + 22), BackgroundTransparency = 1,
     Text = "Pilih objek di atas.", Font = Enum.Font.SourceSans, TextSize = 13, TextColor3 = C.DIM,
     TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top,
     Parent = body,
@@ -657,6 +657,12 @@ local function actBtn(i, text)
     corner(b, 4)
     return b
 end
+local skelBtn = new("TextButton", {
+    Size = UDim2.new(1, -12, 0, 24), Position = UDim2.new(0, 6, 1, -60), BackgroundColor3 = C.SEL,
+    BorderSizePixel = 0, Text = "Buat Kerangka SSS (dari RemoteEvent)", Font = Enum.Font.SourceSansSemibold,
+    TextSize = 13, TextColor3 = Color3.new(1, 1, 1), AutoButtonColor = true, Parent = body,
+})
+corner(skelBtn, 4)
 local saveBtn = actBtn(1, "Simpan")
 local pathBtn = actBtn(2, "Path")
 local tpBtn = actBtn(3, "Teleport")
@@ -1061,6 +1067,120 @@ delBtn.MouseButton1Click:Connect(function()
     selected = nil
     setProp(ok and "Objek dihapus (lokal)." or "Objek tidak bisa dihapus.", ok and C.GOOD or C.BAD)
     rebuild()
+end)
+
+----------------------------------------------------------------------
+-- Kerangka ServerScriptService: dibuat dari RemoteEvent/RemoteFunction
+-- yang ada di game (isi server asli tidak bisa diambil dari client).
+----------------------------------------------------------------------
+local REMOTE_CLASSES = { RemoteEvent = true, UnreliableRemoteEvent = true, RemoteFunction = true }
+
+local function remoteExpr(inst)
+    local chain = {}
+    local cur = inst
+    while cur and cur.Parent and cur.Parent ~= game do
+        table.insert(chain, 1, cur.Name)
+        cur = cur.Parent
+    end
+    if not cur or cur.Parent ~= game then return nil end
+    local expr = ('game:GetService(%q)'):format(cur.ClassName)
+    for _, nm in ipairs(chain) do
+        expr = expr .. (':WaitForChild(%q)'):format(nm)
+    end
+    return expr, cur.ClassName .. "." .. table.concat(chain, ".")
+end
+
+local function buildSkeleton()
+    local found, seen = {}, {}
+    for _, root in ipairs(getRoots()) do
+        local ok, list = pcall(function() return root:GetDescendants() end)
+        if ok then
+            for _, d in ipairs(list) do
+                if REMOTE_CLASSES[d.ClassName] and not seen[d] and not isPlayerCharacter(d) then
+                    seen[d] = true
+                    local expr, label = remoteExpr(d)
+                    if expr then found[#found + 1] = { inst = d, expr = expr, label = label } end
+                end
+            end
+        end
+    end
+    table.sort(found, function(a, b) return a.label < b.label end)
+
+    local placeName = "Game"
+    pcall(function()
+        placeName = game:GetService("MarketplaceService"):GetProductInfo(game.PlaceId).Name
+    end)
+    local L = {
+        "-- https://discord.gg/PEHZVFQSx",
+        "-- NX Community | KERANGKA SERVER",
+        "-- Game: " .. cleanAsciiText(placeName):gsub("[\r\n]", " ") .. " (PlaceId " .. tostring(game.PlaceId) .. ")",
+        "-- Dibuat otomatis dari " .. #found .. " RemoteEvent/RemoteFunction yang ditemukan.",
+        "-- INI BUKAN KODE ASLI GAME. Kode server asli tidak bisa diambil dari client.",
+        "-- Taruh Script ini di ServerScriptService, lalu isi bagian TODO sesuai kebutuhanmu.",
+        "",
+        'local Players = game:GetService("Players")',
+        'local ReplicatedStorage = game:GetService("ReplicatedStorage")',
+        "",
+    }
+    for i, f in ipairs(found) do
+        local nm = cleanAsciiText(f.inst.Name):gsub("[\r\n]", " ")
+        L[#L + 1] = ("-- [%d] %s  (%s)"):format(i, cleanAsciiText(f.label):gsub("[\r\n]", " "), f.inst.ClassName)
+        L[#L + 1] = "do"
+        L[#L + 1] = "\tlocal remote = " .. f.expr
+        if f.inst.ClassName == "RemoteFunction" then
+            L[#L + 1] = "\tremote.OnServerInvoke = function(player, ...)"
+            L[#L + 1] = ("\t\t-- TODO: logika server untuk %s, lalu return hasilnya"):format(nm)
+            L[#L + 1] = ("\t\tprint(\"[NX] Invoke\", player.Name, %q, ...)"):format(nm)
+            L[#L + 1] = "\t\treturn nil"
+            L[#L + 1] = "\tend"
+        else
+            L[#L + 1] = "\tremote.OnServerEvent:Connect(function(player, ...)"
+            L[#L + 1] = ("\t\t-- TODO: logika server untuk %s"):format(nm)
+            L[#L + 1] = ("\t\tprint(\"[NX] Event\", player.Name, %q, ...)"):format(nm)
+            L[#L + 1] = "\tend)"
+        end
+        L[#L + 1] = "end"
+        L[#L + 1] = ""
+    end
+    if #found == 0 then
+        L[#L + 1] = "-- Tidak ada RemoteEvent/RemoteFunction yang terlihat di game ini."
+    end
+    return table.concat(L, "\n"), #found
+end
+
+skelBtn.MouseButton1Click:Connect(function()
+    if busy then return end
+    busy = true
+    skelBtn.Text = "Membuat kerangka..."
+    task.spawn(function()
+        local ok, src, count = pcall(buildSkeleton)
+        busy = false
+        skelBtn.Text = "Buat Kerangka SSS (dari RemoteEvent)"
+        if not ok then
+            setProp("Gagal: " .. cleanAsciiText(tostring(src)), C.BAD)
+            return
+        end
+        local stamp = os.date("%H%M%S")
+        local base = FOLDER .. "/Kerangka_SSS_" .. stamp
+        local saved = ""
+        if writefile then
+            local xml = '<roblox xmlns:xmime="http://www.w3.org/2005/05/xmlmime" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://www.roblox.com/roblox.xsd" version="4">'
+                .. '<Item class="Script" referent="RBX1"><Properties>'
+                .. WRITE.string("Name", "NX_KerangkaServer")
+                .. WRITE.bool("Disabled", false)
+                .. WRITE.ProtectedString("Source", src)
+                .. "</Properties></Item></roblox>"
+            local ok1 = pcall(writefile, base .. ".rbxm", xml)
+            local ok2 = pcall(writefile, base .. ".lua", src)
+            if ok1 then saved = saved .. "\nworkspace/" .. base .. ".rbxm" end
+            if ok2 then saved = saved .. "\nworkspace/" .. base .. ".lua" end
+        end
+        setProp(("Kerangka dibuat dari %d remote.%s"):format(count, saved), C.GOOD)
+        viewToken += 1
+        vTitle.Text = "NX_KerangkaServer  (Script untuk ServerScriptService)"
+        viewer.Visible = true
+        showText(src)
+    end)
 end)
 
 -- Minimize / tutup
