@@ -1683,7 +1683,9 @@ end
 -- NX COPY MAP + IMPORTER CORE (logic asli NX Copy Map, UI = WindUI)
 ---------------------------------------------------------------------
 -- Importer (self-contained)
-local Importer = (function()
+local Importer
+local _impOk
+_impOk, Importer = pcall(function()
 local Players           = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local HttpService       = game:GetService("HttpService")
@@ -5090,11 +5092,14 @@ return {
     scanAllSupported = scanAllSupported,
     setProgressCB = function(f) importProgressCB = f end,
 }
-end)()
+end)
+if not _impOk then warn("[NX] Importer gagal load: "..tostring(Importer)); Importer = nil end
 local NXImport = Importer
 
 -- Copy core (UI lama diganti shim, dipanggil dari tab WindUI)
-local NXCopy = (function()
+local NXCopy
+local _copyOk
+_copyOk, NXCopy = pcall(function()
     local Workspace = game:GetService("Workspace")
     local Lighting = game:GetService("Lighting")
     local MaterialService = game:GetService("MaterialService")
@@ -6165,7 +6170,8 @@ startBtn.MouseButton1Click:Connect(mulaiCopy)
         end,
         start = function() mulaiCopy() end,
     }
-end)()
+end)
+if not _copyOk then warn("[NX] Copy core gagal load: "..tostring(NXCopy)); NXCopy = nil end
 
 local function CreateAllTabContent()
 
@@ -6810,6 +6816,7 @@ end)
 -- COPY MAP TAB
 step(function()
     if not Tabs.CopyTab then return end
+    if not NXCopy then Tabs.CopyTab:Paragraph({ Title = "Copy Map", Desc = "Modul copy gagal dimuat. Cek console executor." }); return end
     local CT = Tabs.CopyTab
     CT:Section({ Title = "Copy Map" })
     CT:Paragraph({
@@ -6858,6 +6865,7 @@ end)
 -- IMPORTER TAB
 step(function()
     if not Tabs.ImportTab then return end
+    if not NXImport then Tabs.ImportTab:Paragraph({ Title = "Importer", Desc = "Modul importer gagal dimuat. Cek console executor." }); return end
     local IT = Tabs.ImportTab
     IT:Section({ Title = "Importer RBXM / RBXL" })
     IT:Paragraph({
