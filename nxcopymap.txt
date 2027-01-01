@@ -6,7 +6,8 @@
 -- ██║ ╚████║██╔╝ ██╗    ╚██████╗╚██████╔╝██║ ╚═╝ ██║██║ ╚═╝ ██║╚██████╔╝██║ ╚████║██║   ██║      ██║   
 -- ╚═╝  ╚═══╝╚═╝  ╚═╝     ╚═════╝ ╚═════╝ ╚═╝     ╚═╝╚═╝     ╚═╝ ╚═════╝ ╚═╝  ╚═══╝╚═╝   ╚═╝      ╚═╝   
 -- NX COMMUNITY | COPY MAP V7.9 (Full NX COMMUNITY Header + Clean lua.expert)
--- ServerStorage (SS) & ServerScriptService (SSS) / Server Script TIDAK ikut.
+-- ServerStorage (SS) & ServerScriptService (SSS) ikut sebagai service (isinya cuma yang terlihat dari client).
+-- Server Script ikut nama & posisinya; source-nya tidak bisa diambil dari client.
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -3941,7 +3942,7 @@ end
 
 -- ===== Tab: COPY MAP =====
 local copyPage = makeTab("copy", "COPY MAP", "COPY MAP",
-    "Header NX + DC di tiap script, StarterPlayer ikut (SS & SSS tidak). Terrain ikut di .RBXL. Default .RBXM.")
+    "Header NX + DC di tiap script. StarterPlayer, SS & SSS ikut (isi server tidak terlihat dari client). Terrain ikut di .RBXL.")
 
 local optCard  = makeCard(copyPage, 0, 104, "FORMAT & OPSI")
 local progCard = makeCard(copyPage, 112, 172, "PROGRESS")
@@ -5072,6 +5073,7 @@ local SPEC = {
     Model = {}, Folder = {}, Configuration = {}, Tool = {},
     StarterPlayerScripts = {}, StarterCharacterScripts = {},
     LocalScript = { { "Disabled", "bool" } },
+    Script = { { "Disabled", "bool" } },
     ModuleScript = {},
     RemoteEvent = {}, RemoteFunction = {}, BindableEvent = {}, BindableFunction = {},
     StringValue = { { "Value", "string" } },
@@ -5189,7 +5191,19 @@ local function unionBisaDisalin(inst)
 end
 
 local function isBlockedServerClass(c)
-    return c == "Script" or c == "ServerScriptService" or c == "ServerStorage"
+    return c == "ServerScriptService" or c == "ServerStorage"
+end
+
+local SERVER_SRC_NOTE = "-- [NX Copy Map] Server Script: nama & posisi tersalin.\n"
+    .. "-- Isi source tidak bisa diambil dari client (Roblox tidak mengirim kode server ke pemain).\n"
+
+-- Service server di client biasanya kosong, tapi tetap diambil kalau ada isinya.
+local function getServerSvc(name)
+    local ok, svc = pcall(function() return game:GetService(name) end)
+    if ok and typeof(svc) == "Instance" then return svc end
+    local ok2, svc2 = pcall(function() return game:FindFirstChildOfClass(name) end)
+    if ok2 and typeof(svc2) == "Instance" then return svc2 end
+    return nil
 end
 
 local function classFor(inst)
@@ -5222,14 +5236,17 @@ end
 
 local decompileCount = 0
 local function serializeScriptSource(inst, out)
-    if inst.ClassName ~= "LocalScript" and inst.ClassName ~= "ModuleScript" then return end
-    local body = "-- [NX Copy Map V7.9] Script client tersimpan"
+    local isServer = inst.ClassName == "Script"
+    if inst.ClassName ~= "LocalScript" and inst.ClassName ~= "ModuleScript" and not isServer then return end
+    local body = isServer and SERVER_SRC_NOTE or "-- [NX Copy Map V7.9] Script client tersimpan"
     if decompileEnabled and decompileFn then
         decompileCount += 1
         setStatus(("Decompile script #%d (%s)..."):format(decompileCount, cleanAsciiText(inst.Name)), DIM)
         local okDec, res = pcall(decompileFn, inst)
         if okDec and type(res) == "string" and #res > 0 then
-            body = stripLuaExpert(res)
+            body = (isServer and SERVER_SRC_NOTE or "") .. stripLuaExpert(res)
+        elseif isServer then
+            body = SERVER_SRC_NOTE
         else
             body = "-- [NX Copy Map V7.9] Decompile dilewati: " .. cleanAsciiText(tostring(res))
         end
@@ -5343,6 +5360,9 @@ local function buildPropsXml(inst, cls, kind)
         serializeProps(inst, UNION, buf)
     else
         serializeProps(inst, SPEC[cls], buf)
+        if cls == "Script" then
+            buf[#buf + 1] = WRITE.ProtectedString("Source", SCRIPT_HEADER .. SERVER_SRC_NOTE)
+        end
     end
     return table.concat(buf)
 end
@@ -5589,6 +5609,17 @@ local function mulaiCopy()
             pending[#pending + 1] = "</Item>"
         end
 
+        local function emitServerService(svcName, asClass)
+            local svc = getServerSvc(svcName)
+            if svc then
+                emitServiceLive(svc, asClass, nil)
+            else
+                refN += 1
+                pending[#pending + 1] = ('<Item class="%s" referent="RBX%d"><Properties>%s</Properties></Item>')
+                    :format(asClass, refN, WRITE.string("Name", svcName))
+            end
+        end
+
         local ok, err = pcall(function()
             setStatus("Menyusun data " .. ext .. "...")
 
@@ -5619,6 +5650,8 @@ local function mulaiCopy()
                 if #ReplicatedStorage:GetChildren() > 0 then
                     emitServiceLive(ReplicatedStorage, "Folder", nil)
                 end
+                emitServerService("ServerScriptService", "Folder")
+                emitServerService("ServerStorage", "Folder")
 
                 pending[#pending + 1] = "</Item>"
             else
@@ -5689,6 +5722,8 @@ local function mulaiCopy()
                 if #Teams:GetChildren() > 0 then
                     emitServiceLive(Teams, "Teams", nil)
                 end
+                emitServerService("ServerScriptService", "ServerScriptService")
+                emitServerService("ServerStorage", "ServerStorage")
             end
 
             if ext == ".rbxm" then terrainNote = "\nTerrain tidak ikut di .RBXM, pakai .RBXL." end
@@ -5759,6 +5794,10 @@ do
         Workspace, Lighting, MaterialService, ReplicatedFirst, ReplicatedStorage,
         StarterGui, StarterPack, StarterPlayer, SoundService, Teams, Players,
     }
+    for _, nm in ipairs({ "ServerScriptService", "ServerStorage" }) do
+        local svc = getServerSvc(nm)
+        if svc then ROOTS[#ROOTS + 1] = svc end
+    end
     local MAX_ROWS = 300
     local expanded = setmetatable({}, { __mode = "k" })
     local selectedInst = nil
