@@ -18,7 +18,7 @@ local envTable = (type(getgenv) == "function" and getgenv()) or _G
 local decompileFn = (type(decompile) == "function" and decompile)
     or (envTable and type(envTable.decompile) == "function" and envTable.decompile)
     or nil
-local decompileEnabled = false
+local decompileEnabled = (decompileFn ~= nil) -- script ikut di-decompile saat Simpan
 
 local SCRIPT_HEADER = "-- https://discord.gg/PEHZVFQSx\n-- Disalin dengan NX Community Explorer\n\n"
 
@@ -521,18 +521,20 @@ end
 ----------------------------------------------------------------------
 -- UI (gaya Explorer Studio, tema terang)
 ----------------------------------------------------------------------
+-- Tema gelap seperti Studio dark
 local C = {
-    BG = Color3.fromRGB(255, 255, 255),
-    HEAD = Color3.fromRGB(240, 240, 240),
-    LINE = Color3.fromRGB(210, 210, 210),
-    SEARCH = Color3.fromRGB(235, 235, 235),
-    TEXT = Color3.fromRGB(25, 25, 25),
-    DIM = Color3.fromRGB(120, 120, 120),
-    SEL = Color3.fromRGB(204, 228, 247),
-    HOVER = Color3.fromRGB(229, 243, 255),
-    BTN = Color3.fromRGB(230, 230, 230),
-    BAD = Color3.fromRGB(200, 50, 50),
-    GOOD = Color3.fromRGB(30, 140, 60),
+    BG = Color3.fromRGB(46, 46, 46),
+    HEAD = Color3.fromRGB(37, 37, 37),
+    LINE = Color3.fromRGB(26, 26, 26),
+    SEARCH = Color3.fromRGB(30, 30, 30),
+    TEXT = Color3.fromRGB(215, 215, 215),
+    DIM = Color3.fromRGB(150, 150, 150),
+    SEL = Color3.fromRGB(11, 90, 175),
+    HOVER = Color3.fromRGB(66, 66, 66),
+    BTN = Color3.fromRGB(60, 60, 60),
+    BAD = Color3.fromRGB(255, 100, 100),
+    GOOD = Color3.fromRGB(110, 210, 120),
+    CODE = Color3.fromRGB(30, 30, 30),
 }
 
 local parentGui = game:GetService("CoreGui")
@@ -719,6 +721,128 @@ local function describe(inst)
     return table.concat(t, "\n")
 end
 
+----------------------------------------------------------------------
+-- Penampil script (tekan script di daftar -> isinya muncul)
+----------------------------------------------------------------------
+local VW, VH = 460, 360
+local viewer = new("Frame", {
+    Size = UDim2.fromOffset(VW, VH), Position = UDim2.new(0.5, -VW / 2, 0.5, -VH / 2),
+    BackgroundColor3 = C.BG, BorderSizePixel = 0, Visible = false, ZIndex = 10, Parent = gui,
+})
+corner(viewer, 6)
+new("UIStroke", { Color = C.LINE, Thickness = 1, Parent = viewer })
+pcall(function()
+    local vp = Workspace.CurrentCamera.ViewportSize
+    local sc = math.min((vp.X - 20) / VW, (vp.Y - 20) / VH, 1)
+    if sc < 1 then new("UIScale", { Scale = math.max(sc, 0.5), Parent = viewer }) end
+end)
+local vHead = new("Frame", { Size = UDim2.new(1, 0, 0, 26), BackgroundColor3 = C.HEAD, BorderSizePixel = 0, ZIndex = 10, Parent = viewer })
+local vTitle = new("TextLabel", {
+    Size = UDim2.new(1, -120, 1, 0), Position = UDim2.fromOffset(10, 0), BackgroundTransparency = 1,
+    Text = "Script", Font = Enum.Font.SourceSansSemibold, TextSize = 15, TextColor3 = C.TEXT,
+    TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 10, Parent = vHead,
+})
+local vCopy = new("TextButton", {
+    Size = UDim2.fromOffset(60, 20), Position = UDim2.new(1, -94, 0, 3), BackgroundColor3 = C.BTN,
+    BorderSizePixel = 0, Text = "Copy", Font = Enum.Font.SourceSansSemibold, TextSize = 13,
+    TextColor3 = C.TEXT, ZIndex = 10, Parent = vHead,
+})
+corner(vCopy, 4)
+local vClose = new("TextButton", {
+    Size = UDim2.fromOffset(24, 20), Position = UDim2.new(1, -28, 0, 3), BackgroundColor3 = C.HEAD,
+    BorderSizePixel = 0, Text = "×", Font = Enum.Font.SourceSansBold, TextSize = 16,
+    TextColor3 = C.TEXT, ZIndex = 10, Parent = vHead,
+})
+corner(vClose, 4)
+local vScroll = new("ScrollingFrame", {
+    Size = UDim2.new(1, -8, 1, -32), Position = UDim2.fromOffset(4, 28), BackgroundColor3 = C.CODE,
+    BorderSizePixel = 0, ScrollBarThickness = 6, ScrollBarImageColor3 = C.BTN,
+    CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.XY, ZIndex = 10, Parent = viewer,
+})
+local vText = new("TextBox", {
+    Size = UDim2.new(0, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.XY, BackgroundTransparency = 1,
+    Text = "", Font = Enum.Font.Code, TextSize = 13, TextColor3 = C.TEXT, MultiLine = true,
+    ClearTextOnFocus = false, TextEditable = false, TextXAlignment = Enum.TextXAlignment.Left,
+    TextYAlignment = Enum.TextYAlignment.Top, ZIndex = 10, Parent = vScroll,
+})
+new("UIPadding", { PaddingLeft = UDim.new(0, 6), PaddingTop = UDim.new(0, 4), PaddingRight = UDim.new(0, 12), PaddingBottom = UDim.new(0, 12), Parent = vText })
+do -- drag penampil
+    local dragging, startPos, startInput
+    vHead.InputBegan:Connect(function(i)
+        if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+            dragging, startPos, startInput = true, viewer.Position, i.Position
+            i.Changed:Connect(function()
+                if i.UserInputState == Enum.UserInputState.End then dragging = false end
+            end)
+        end
+    end)
+    UIS.InputChanged:Connect(function(i)
+        if dragging and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then
+            local d = i.Position - startInput
+            viewer.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
+        end
+    end)
+end
+
+local MAX_VIEW = 120000
+local srcCache = setmetatable({}, { __mode = "k" })
+local viewingFull = ""
+local viewToken = 0
+
+local function readSource(scr)
+    if srcCache[scr] then return srcCache[scr] end
+    local okS, direct = pcall(function() return scr.Source end)
+    if okS and type(direct) == "string" and #direct > 0 then
+        srcCache[scr] = direct
+        return direct
+    end
+    if decompileFn then
+        local okD, res = pcall(decompileFn, scr)
+        if okD and type(res) == "string" and #res > 0 then
+            res = res:gsub("%-%-%s*https?://lua%.expert[^\r\n]*\r?\n?", "")
+            srcCache[scr] = res
+            return res
+        end
+        if scr.ClassName == "Script" then
+            return "-- Server Script: source tidak bisa diambil dari client.\n-- Roblox tidak mengirim kode server ke pemain.\n-- (decompile: " .. tostring(res) .. ")"
+        end
+        return "-- Decompile gagal: " .. tostring(res)
+    end
+    return "-- Executor kamu tidak punya fungsi decompile, jadi isi script tidak bisa ditampilkan."
+end
+
+local function showText(t)
+    viewingFull = t
+    if #t > MAX_VIEW then
+        t = t:sub(1, MAX_VIEW) .. "\n\n-- [Tampilan dipotong karena terlalu panjang. Tekan Copy untuk ambil semua.]"
+    end
+    vText.Text = cleanAsciiText(t:gsub("\t", "    "))
+    vScroll.CanvasPosition = Vector2.new(0, 0)
+end
+
+local function openScript(scr)
+    viewToken += 1
+    local my = viewToken
+    vTitle.Text = cleanAsciiText(scr.Name) .. "  (" .. scr.ClassName .. ")"
+    viewer.Visible = true
+    showText("-- Mengambil isi script...")
+    task.spawn(function()
+        local src = readSource(scr)
+        if my == viewToken then showText(src) end
+    end)
+end
+
+vClose.MouseButton1Click:Connect(function()
+    viewToken += 1
+    viewer.Visible = false
+end)
+vCopy.MouseButton1Click:Connect(function()
+    if setclipboard and pcall(setclipboard, viewingFull) then
+        vCopy.Text = "Ter-copy"
+        task.delay(1.5, function() vCopy.Text = "Copy" end)
+    end
+end)
+
 local rebuild
 
 local function getRow(i)
@@ -755,6 +879,7 @@ local function getRow(i)
         delBtn.Text = "Hapus"
         setProp(describe(selected), C.TEXT)
         rebuild()
+        if r.inst:IsA("LuaSourceContainer") then openScript(r.inst) end
     end)
     arrow.MouseButton1Click:Connect(function()
         if not r.inst then return end
