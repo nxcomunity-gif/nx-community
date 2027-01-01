@@ -6034,7 +6034,7 @@ do
         Size = UDim2.new(1, 0, 0, 40), Position = UDim2.fromOffset(0, 198),
         BackgroundTransparency = 1, Font = Enum.Font.Gotham, TextSize = 10, TextColor3 = DIM,
         TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top,
-        Text = "Belum ada objek dipilih.", Parent = exPage,
+        Text = "SAVE langsung = simpan semua. Ketik nama = simpan semua hasil cari. Pilih 1 objek = simpan objek itu saja.", Parent = exPage,
     })
 
     -- Tombol aksi
@@ -6138,8 +6138,10 @@ do
         r.arrow.TextColor3 = on and INK or DIM
     end
 
+    local searchResults = {}
     rebuild = function()
         local n = 0
+        searchResults = {}
         if searchText ~= "" then
             local q = searchText:lower()
             for _, root in ipairs(ROOTS) do
@@ -6148,6 +6150,7 @@ do
                     for _, d in ipairs(list) do
                         if n >= MAX_ROWS then break end
                         if d.Name:lower():find(q, 1, true) then
+                            searchResults[#searchResults + 1] = d
                             n += 1
                             fillRow(n, d, 0, false)
                         end
@@ -6182,6 +6185,7 @@ do
 
     searchBox:GetPropertyChangedSignal("Text"):Connect(function()
         searchText = searchBox.Text
+        selectedInst = nil
         rebuild()
     end)
     refreshBtn.MouseButton1Click:Connect(function() rebuild() end)
@@ -6218,16 +6222,43 @@ do
         buf[#buf + 1] = "</Item>"
     end
 
+    -- Target: objek dipilih; kalau tidak ada, hasil cari pertama
+    local function pickTarget()
+        if selectedInst and selectedInst.Parent then return selectedInst end
+        if searchText ~= "" and searchResults[1] and searchResults[1].Parent then return searchResults[1] end
+        return nil
+    end
+
     saveBtn.MouseButton1Click:Connect(function()
         if busy then return end
-        local inst = selectedInst
-        if not inst or not inst.Parent then
-            setInfo("Pilih objek dulu di daftar.", BAD)
-            return
-        end
         if not writefile then
             setInfo("Executor tidak punya writefile.", BAD)
             return
+        end
+        -- Tentukan apa yang disimpan
+        local list, label
+        if selectedInst and selectedInst.Parent then
+            list, label = { selectedInst }, selectedInst.Name
+        elseif searchText ~= "" then
+            local set = {}
+            for _, d in ipairs(searchResults) do set[d] = true end
+            list = {}
+            for _, d in ipairs(searchResults) do
+                local cur, dup = d.Parent, false
+                while cur do
+                    if set[cur] then dup = true break end
+                    cur = cur.Parent
+                end
+                if not dup and d.Parent then list[#list + 1] = d end
+            end
+            label = "Cari_" .. searchText
+            if #list == 0 then
+                setInfo("Tidak ada objek dengan nama itu. Coba kata lain atau kosongkan kolom cari.", BAD)
+                return
+            end
+        else
+            list, label = {}, "Semua"
+            for _, r in ipairs(ROOTS) do list[#list + 1] = r end
         end
         busy = true
         saveBtn.Text = "MENYIMPAN..."
@@ -6237,11 +6268,18 @@ do
                 '<roblox xmlns:xmime="http://www.w3.org/2005/05/xmlmime" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://www.roblox.com/roblox.xsd" version="4">',
                 '<Meta name="ExplicitAutoJoints">true</Meta>',
             }
-            local name = cleanAsciiText(inst.Name):gsub("[^%w_%- ]", ""):gsub("%s+", "_"):sub(1, 40)
-            if name == "" then name = inst.ClassName end
+            local name = cleanAsciiText(label):gsub("[^%w_%- ]", ""):gsub("%s+", "_"):sub(1, 40)
+            if name == "" then name = "Objek" end
             local path = FOLDER .. "/Explorer_" .. name .. "_" .. os.date("%H%M%S") .. ".rbxm"
             local ok, err = pcall(function()
-                emitInst(inst, buf, ctx)
+                if #list == 1 then
+                    emitInst(list[1], buf, ctx)
+                else
+                    ctx.count += 1
+                    buf[#buf + 1] = ('<Item class="Folder" referent="RBX%d"><Properties>%s</Properties>'):format(ctx.count, WRITE.string("Name", name))
+                    for _, inst in ipairs(list) do emitInst(inst, buf, ctx) end
+                    buf[#buf + 1] = "</Item>"
+                end
                 buf[#buf + 1] = "</roblox>"
                 writefile(path, table.concat(buf))
             end)
@@ -6256,7 +6294,7 @@ do
     end)
 
     pathBtn.MouseButton1Click:Connect(function()
-        local inst = selectedInst
+        local inst = pickTarget()
         if not inst then setInfo("Pilih objek dulu.", BAD) return end
         local ok, full = pcall(function() return inst:GetFullName() end)
         if not ok then setInfo("Objek sudah tidak ada.", BAD) return end
@@ -6269,7 +6307,7 @@ do
     end)
 
     tpBtn.MouseButton1Click:Connect(function()
-        local inst = selectedInst
+        local inst = pickTarget()
         local char = LocalPlayer.Character
         local hrp = char and char:FindFirstChild("HumanoidRootPart")
         if not inst or not hrp then setInfo("Pilih objek dan pastikan karakter ada.", BAD) return end
@@ -6286,7 +6324,7 @@ do
     end)
 
     delBtn.MouseButton1Click:Connect(function()
-        local inst = selectedInst
+        local inst = pickTarget()
         if not inst or not inst.Parent then setInfo("Pilih objek dulu.", BAD) return end
         if not confirmDelete then
             confirmDelete = true
