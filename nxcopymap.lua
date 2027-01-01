@@ -4053,20 +4053,28 @@ local status = new("TextLabel", {
     BackgroundTransparency = 1, Font = Enum.Font.Gotham, TextSize = 11,
     TextColor3 = DIM, TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Center,
     TextYAlignment = Enum.TextYAlignment.Top,
-    Text = "Merekam map dari BC... Jalan/terbang ke puncak lalu tekan MULAI COPY.",
+    Text = "Di BC: tekan RENDER DARI BC, tunggu selesai, lalu MULAI COPY.",
     Parent = progCard,
 })
 
 local resetBtn = new("TextButton", {
-    Size = UDim2.fromOffset(100, 32), Position = UDim2.fromOffset(12, 132),
-    BackgroundColor3 = PANEL, Text = "RESET CACHE", Font = Enum.Font.GothamBold,
+    Size = UDim2.fromOffset(80, 32), Position = UDim2.fromOffset(12, 132),
+    BackgroundColor3 = PANEL, Text = "RESET", Font = Enum.Font.GothamBold,
     TextSize = 11, TextColor3 = TEXT, AutoButtonColor = true, Parent = progCard,
 })
 corner(resetBtn, 10)
 new("UIStroke", { Color = ACCENT, Thickness = 1, Transparency = 0.75, Parent = resetBtn })
 
+local renderBtn = new("TextButton", {
+    Size = UDim2.fromOffset(120, 32), Position = UDim2.fromOffset(98, 132),
+    BackgroundColor3 = PANEL, Text = "RENDER DARI BC", Font = Enum.Font.GothamBold,
+    TextSize = 11, TextColor3 = TEXT, AutoButtonColor = true, Parent = progCard,
+})
+corner(renderBtn, 10)
+new("UIStroke", { Color = ACCENT, Thickness = 1, Transparency = 0.75, Parent = renderBtn })
+
 local startBtn = new("TextButton", {
-    Size = UDim2.new(1, -132, 0, 32), Position = UDim2.fromOffset(120, 132),
+    Size = UDim2.new(1, -236, 0, 32), Position = UDim2.fromOffset(224, 132),
     BackgroundColor3 = ACCENT, Text = "MULAI COPY", Font = Enum.Font.GothamBold,
     TextSize = 13, TextColor3 = INK, AutoButtonColor = true, Parent = progCard,
 })
@@ -5427,6 +5435,7 @@ end
 
 scanInitialCache()
 
+local renderBusy = false
 local descConn = Workspace.DescendantAdded:Connect(function(inst)
     task.defer(cacheInstance, inst)
 end)
@@ -5445,15 +5454,178 @@ end)
 task.spawn(function()
     while alive do
         task.wait(1.5)
-        if alive and not running and cachedObjCount > 0 then
+        if alive and not running and not renderBusy and cachedObjCount > 0 then
             setStatus(("Terekam: %d objek (BC -> puncak). Tekan MULAI COPY saat sudah sampai."):format(cachedObjCount), DIM)
         end
     end
 end)
 
+----------------------------------------------------------------------
+-- RENDER DARI BC: minta server kirim semua area map tanpa jalan ke puncak.
+-- Area dipanggil melingkar keluar dari posisi sekarang; objek yang masuk
+-- langsung terekam di cache, jadi tetap ikut walau nanti di-unload lagi.
+----------------------------------------------------------------------
+renderBusy = false
+local function renderFromBC()
+    if renderBusy or running then
+        renderBusy = false
+        return
+    end
+    if not Workspace.StreamingEnabled then
+        setStatus("Map ini tidak pakai streaming, semua sudah ter-render. Langsung MULAI COPY.", GOOD)
+        return
+    end
+    local char = LocalPlayer.Character
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    if not hrp then
+        setStatus("Karakter belum ada.", BAD)
+        return
+    end
+    renderBusy = true
+    renderBtn.Text = "STOP RENDER"
+    task.spawn(function()
+        local origin = hrp.Position
+        local STEP = 220
+        local MAX_RING = 30
+        local baseY = origin.Y
+        local maxY = origin.Y
+        local emptyRings = 0
+        local requested = 0
+        local function scanMaxY()
+            local okB, list = pcall(function() return Workspace:GetDescendants() end)
+            if not okB then return end
+            for i, d in ipairs(list) do
+                if d:IsA("BasePart") and not isPlayerCharacter(d) then
+                    local y = d.Position.Y
+                    if y > maxY and y < baseY + 20000 then maxY = y end
+                end
+                if i % 3000 == 0 then RunService.Heartbeat:Wait() end
+            end
+        end
+        local function request(pos)
+            requested += 1
+            pcall(function() LocalPlayer:RequestStreamAroundAsync(pos, 3) end)
+        end
+        for ring = 0, MAX_RING do
+            if not renderBusy or not alive then break end
+            local before = cachedObjCount
+            local points = {}
+            if ring == 0 then
+                points[1] = Vector2.new(origin.X, origin.Z)
+            else
+                for i = -ring, ring do
+                    points[#points + 1] = Vector2.new(origin.X + i * STEP, origin.Z - ring * STEP)
+                    points[#points + 1] = Vector2.new(origin.X + i * STEP, origin.Z + ring * STEP)
+                end
+                for i = -ring + 1, ring - 1 do
+                    points[#points + 1] = Vector2.new(origin.X - ring * STEP, origin.Z + i * STEP)
+                    points[#points + 1] = Vector2.new(origin.X + ring * STEP, origin.Z + i * STEP)
+                end
+            end
+            local levels = { baseY }
+            if maxY - baseY > 150 then
+                levels[#levels + 1] = (baseY + maxY) / 2
+                levels[#levels + 1] = maxY + 100
+            else
+                levels[#levels + 1] = baseY + 300
+            end
+            for _, pt in ipairs(points) do
+                if not renderBusy or not alive then break end
+                for _, y in ipairs(levels) do
+                    request(Vector3.new(pt.X, y, pt.Y))
+                end
+                setStatus(("Render dari BC... cincin %d/%d, %d area diminta, %d objek terekam.")
+                    :format(ring, MAX_RING, requested, cachedObjCount), DIM)
+                setPct(math.min(ring / MAX_RING * 100, 99))
+            end
+            task.wait(0.3)
+            scanMaxY()
+            if cachedObjCount - before < 5 and ring > 2 then
+                emptyRings += 1
+                if emptyRings >= 3 then break end
+            else
+                emptyRings = 0
+            end
+        end
+        local stopped = not renderBusy
+        renderBusy = false
+        renderBtn.Text = "RENDER DARI BC"
+        setPct(0)
+        if stopped then
+            setStatus(("Render dihentikan. %d objek terekam."):format(cachedObjCount), DIM)
+        else
+            setStatus(("Render selesai: %d objek terekam. Tekan MULAI COPY."):format(cachedObjCount), GOOD)
+        end
+    end)
+end
+renderBtn.MouseButton1Click:Connect(renderFromBC)
+
+----------------------------------------------------------------------
+-- KERANGKA SERVER: Script otomatis di ServerScriptService, dibuat dari
+-- RemoteEvent/RemoteFunction yang ada (kode server asli tidak bisa diambil).
+----------------------------------------------------------------------
+local KERANGKA_NAME = "NX_KerangkaServer"
+local function buildKerangkaSrc()
+    local remoteCls = { RemoteEvent = true, UnreliableRemoteEvent = true, RemoteFunction = true }
+    local found, seen = {}, {}
+    for _, svc in ipairs({ Workspace, ReplicatedStorage, ReplicatedFirst, StarterGui, StarterPack, StarterPlayer, Lighting, SoundService }) do
+        local okD, list = pcall(function() return svc:GetDescendants() end)
+        if okD then
+            for _, d in ipairs(list) do
+                if remoteCls[d.ClassName] and not seen[d] and not isPlayerCharacter(d) then
+                    seen[d] = true
+                    local chain, cur = {}, d
+                    while cur and cur.Parent and cur.Parent ~= game do
+                        table.insert(chain, 1, cur.Name)
+                        cur = cur.Parent
+                    end
+                    if cur and cur.Parent == game then
+                        local expr = ('game:GetService(%q)'):format(cur.ClassName)
+                        for _, nm in ipairs(chain) do expr = expr .. (':WaitForChild(%q)'):format(nm) end
+                        found[#found + 1] = { inst = d, expr = expr, label = cur.ClassName .. "." .. table.concat(chain, ".") }
+                    end
+                end
+            end
+        end
+    end
+    table.sort(found, function(a, b) return a.label < b.label end)
+    local L = {
+        "-- NX Community | KERANGKA SERVER",
+        "-- Dibuat otomatis dari " .. #found .. " RemoteEvent/RemoteFunction.",
+        "-- INI BUKAN KODE ASLI GAME (kode server asli tidak bisa diambil dari client).",
+        "-- Isi bagian TODO sesuai kebutuhanmu.",
+        "",
+        'local Players = game:GetService("Players")',
+        'local ReplicatedStorage = game:GetService("ReplicatedStorage")',
+        "",
+    }
+    for i, f in ipairs(found) do
+        local nm = cleanAsciiText(f.inst.Name):gsub("[\r\n]", " ")
+        L[#L + 1] = ("-- [%d] %s  (%s)"):format(i, cleanAsciiText(f.label):gsub("[\r\n]", " "), f.inst.ClassName)
+        L[#L + 1] = "do"
+        L[#L + 1] = "\tlocal remote = " .. f.expr
+        if f.inst.ClassName == "RemoteFunction" then
+            L[#L + 1] = "\tremote.OnServerInvoke = function(player, ...)"
+            L[#L + 1] = ("\t\t-- TODO: logika server untuk %s"):format(nm)
+            L[#L + 1] = ("\t\tprint(\"[NX] Invoke\", player.Name, %q, ...)"):format(nm)
+            L[#L + 1] = "\t\treturn nil"
+            L[#L + 1] = "\tend"
+        else
+            L[#L + 1] = "\tremote.OnServerEvent:Connect(function(player, ...)"
+            L[#L + 1] = ("\t\t-- TODO: logika server untuk %s"):format(nm)
+            L[#L + 1] = ("\t\tprint(\"[NX] Event\", player.Name, %q, ...)"):format(nm)
+            L[#L + 1] = "\tend)"
+        end
+        L[#L + 1] = "end"
+        L[#L + 1] = ""
+    end
+    return SCRIPT_HEADER .. table.concat(L, "\n")
+end
+
 closeBtn.MouseButton1Click:Connect(function()
     alive = false
     running = false
+    renderBusy = false
     if descConn then descConn:Disconnect() end
     gui:Destroy()
 end)
@@ -5611,13 +5783,24 @@ local function mulaiCopy()
 
         local function emitServerService(svcName, asClass)
             local svc = getServerSvc(svcName)
+            refN += 1
+            pending[#pending + 1] = ('<Item class="%s" referent="RBX%d"><Properties>%s</Properties>')
+                :format(asClass, refN, WRITE.string("Name", svcName))
             if svc then
-                emitServiceLive(svc, asClass, nil)
-            else
-                refN += 1
-                pending[#pending + 1] = ('<Item class="%s" referent="RBX%d"><Properties>%s</Properties></Item>')
-                    :format(asClass, refN, WRITE.string("Name", svcName))
+                for _, child in ipairs(svc:GetChildren()) do
+                    if child.Name ~= KERANGKA_NAME then emitLive(child) end
+                end
             end
+            if svcName == "ServerScriptService" then
+                local okK, src = pcall(buildKerangkaSrc)
+                if okK and type(src) == "string" then
+                    refN += 1
+                    pending[#pending + 1] = ('<Item class="Script" referent="RBX%d"><Properties>%s%s%s</Properties></Item>')
+                        :format(refN, WRITE.string("Name", KERANGKA_NAME), WRITE.bool("Disabled", false),
+                            WRITE.ProtectedString("Source", src))
+                end
+            end
+            pending[#pending + 1] = "</Item>"
         end
 
         local ok, err = pcall(function()
