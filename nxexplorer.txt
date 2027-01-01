@@ -659,7 +659,7 @@ local function actBtn(i, text)
 end
 local skelBtn = new("TextButton", {
     Size = UDim2.new(1, -12, 0, 24), Position = UDim2.new(0, 6, 1, -60), BackgroundColor3 = C.SEL,
-    BorderSizePixel = 0, Text = "Buat Kerangka SSS (dari RemoteEvent)", Font = Enum.Font.SourceSansSemibold,
+    BorderSizePixel = 0, Text = "Simpan Semua Map (.rbxl)", Font = Enum.Font.SourceSansSemibold,
     TextSize = 13, TextColor3 = Color3.new(1, 1, 1), AutoButtonColor = true, Parent = body,
 })
 corner(skelBtn, 4)
@@ -961,7 +961,22 @@ end)
 ----------------------------------------------------------------------
 -- Aksi
 ----------------------------------------------------------------------
+local overrideSrc = setmetatable({}, { __mode = "k" })
+local KERANGKA_NAME = "NX_KerangkaServer"
+local kerangkaSrc = nil
+
+local function kerangkaItemXml(ctx, src)
+    ctx.count += 1
+    return ('<Item class="Script" referent="RBX%d"><Properties>%s%s%s</Properties></Item>'):format(
+        ctx.count, WRITE.string("Name", KERANGKA_NAME), WRITE.bool("Disabled", false),
+        WRITE.ProtectedString("Source", src))
+end
+
 local function emitInst(inst, buf, ctx)
+    if overrideSrc[inst] then
+        buf[#buf + 1] = kerangkaItemXml(ctx, overrideSrc[inst])
+        return
+    end
     local cls, kind = classFor(inst)
     if not cls then
         if inst:IsA("Terrain") or inst:IsA("Camera") then return end
@@ -985,8 +1000,13 @@ local function emitInst(inst, buf, ctx)
         serializeScriptSource(inst, props)
     end
     buf[#buf + 1] = ('<Item class="%s" referent="RBX%d"><Properties>%s</Properties>'):format(cls, ctx.count, table.concat(props))
+    local hasK = false
     for _, c in ipairs(kidsOf(inst)) do
+        if overrideSrc[c] then hasK = true end
         if not isPlayerCharacter(c) then emitInst(c, buf, ctx) end
+    end
+    if inst.ClassName == "ServerScriptService" and not hasK and kerangkaSrc then
+        buf[#buf + 1] = kerangkaItemXml(ctx, kerangkaSrc)
     end
     buf[#buf + 1] = "</Item>"
 end
@@ -1094,7 +1114,7 @@ local function buildSkeleton()
     local found, seen = {}, {}
     for _, root in ipairs(getRoots()) do
         local ok, list = pcall(function() return root:GetDescendants() end)
-        if ok then
+        if ok and root.ClassName ~= "Players" then
             for _, d in ipairs(list) do
                 if REMOTE_CLASSES[d.ClassName] and not seen[d] and not isPlayerCharacter(d) then
                     seen[d] = true
@@ -1148,39 +1168,96 @@ local function buildSkeleton()
     return table.concat(L, "\n"), #found
 end
 
+
+-- Kerangka otomatis masuk ke ServerScriptService
+local function ensureKerangka()
+    local ok, src = pcall(buildSkeleton)
+    if not ok then return end
+    kerangkaSrc = src
+    local sss = game:FindFirstChildOfClass("ServerScriptService")
+    if not sss then
+        local okS, svc = pcall(function() return game:GetService("ServerScriptService") end)
+        if okS then sss = svc end
+    end
+    if not sss then return end
+    local scr = sss:FindFirstChild(KERANGKA_NAME)
+    if not scr then
+        pcall(function()
+            scr = Instance.new("Script")
+            scr.Name = KERANGKA_NAME
+            scr.Disabled = true -- cuma tampilan, tidak dijalankan di client
+            scr.Parent = sss
+        end)
+    end
+    if scr and scr.Parent == sss then
+        overrideSrc[scr] = src
+        srcCache[scr] = src
+    end
+end
+
+-- Simpan semua service ke satu file .rbxl (SSS berisi kerangka, SS ikut)
+local SAVE_SERVICES = {
+    "Workspace", "Lighting", "MaterialService", "ReplicatedFirst", "ReplicatedStorage",
+    "ServerScriptService", "ServerStorage", "StarterGui", "StarterPack", "StarterPlayer",
+    "Teams", "SoundService",
+}
 skelBtn.MouseButton1Click:Connect(function()
     if busy then return end
+    if not writefile then setProp("Executor tidak punya writefile.", C.BAD) return end
     busy = true
-    skelBtn.Text = "Membuat kerangka..."
+    skelBtn.Text = "Menyimpan semua..."
     task.spawn(function()
-        local ok, src, count = pcall(buildSkeleton)
+        ensureKerangka()
+        local ctx = { count = 0 }
+        local buf = {
+            '<roblox xmlns:xmime="http://www.w3.org/2005/05/xmlmime" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://www.roblox.com/roblox.xsd" version="4">',
+            '<Meta name="ExplicitAutoJoints">true</Meta>',
+        }
+        local placeName = "Map"
+        pcall(function()
+            placeName = game:GetService("MarketplaceService"):GetProductInfo(game.PlaceId).Name
+        end)
+        placeName = cleanAsciiText(placeName):gsub("[^%w_%- ]", ""):gsub("%s+", "_"):sub(1, 30)
+        if placeName == "" then placeName = "Map" end
+        local path = FOLDER .. "/" .. placeName .. "_" .. os.date("%H%M%S") .. ".rbxl"
+        local ok, err = pcall(function()
+            for _, nm in ipairs(SAVE_SERVICES) do
+                local svc = game:FindFirstChildOfClass(nm)
+                if not svc then
+                    local okS, s2 = pcall(function() return game:GetService(nm) end)
+                    if okS then svc = s2 end
+                end
+                ctx.count += 1
+                buf[#buf + 1] = ('<Item class="%s" referent="RBX%d"><Properties>%s</Properties>'):format(
+                    nm, ctx.count, WRITE.string("Name", nm))
+                local hasK = false
+                if typeof(svc) == "Instance" then
+                    for _, c in ipairs(kidsOf(svc)) do
+                        if overrideSrc[c] then hasK = true end
+                        if not isPlayerCharacter(c) then emitInst(c, buf, ctx) end
+                    end
+                end
+                if nm == "ServerScriptService" and not hasK and kerangkaSrc then
+                    buf[#buf + 1] = kerangkaItemXml(ctx, kerangkaSrc)
+                end
+                buf[#buf + 1] = "</Item>"
+            end
+            buf[#buf + 1] = "</roblox>"
+            writefile(path, table.concat(buf))
+        end)
         busy = false
-        skelBtn.Text = "Buat Kerangka SSS (dari RemoteEvent)"
-        if not ok then
-            setProp("Gagal: " .. cleanAsciiText(tostring(src)), C.BAD)
-            return
+        skelBtn.Text = "Simpan Semua Map (.rbxl)"
+        if ok then
+            setProp(("Tersimpan %d objek (SSS berisi %s):\nworkspace/%s"):format(ctx.count, KERANGKA_NAME, path), C.GOOD)
+        else
+            setProp("Gagal: " .. cleanAsciiText(tostring(err)), C.BAD)
         end
-        local stamp = os.date("%H%M%S")
-        local base = FOLDER .. "/Kerangka_SSS_" .. stamp
-        local saved = ""
-        if writefile then
-            local xml = '<roblox xmlns:xmime="http://www.w3.org/2005/05/xmlmime" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://www.roblox.com/roblox.xsd" version="4">'
-                .. '<Item class="Script" referent="RBX1"><Properties>'
-                .. WRITE.string("Name", "NX_KerangkaServer")
-                .. WRITE.bool("Disabled", false)
-                .. WRITE.ProtectedString("Source", src)
-                .. "</Properties></Item></roblox>"
-            local ok1 = pcall(writefile, base .. ".rbxm", xml)
-            local ok2 = pcall(writefile, base .. ".lua", src)
-            if ok1 then saved = saved .. "\nworkspace/" .. base .. ".rbxm" end
-            if ok2 then saved = saved .. "\nworkspace/" .. base .. ".lua" end
-        end
-        setProp(("Kerangka dibuat dari %d remote.%s"):format(count, saved), C.GOOD)
-        viewToken += 1
-        vTitle.Text = "NX_KerangkaServer  (Script untuk ServerScriptService)"
-        viewer.Visible = true
-        showText(src)
     end)
+end)
+
+task.defer(function()
+    pcall(ensureKerangka)
+    pcall(rebuild)
 end)
 
 -- Minimize / tutup
