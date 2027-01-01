@@ -42,7 +42,7 @@ local function clean(s) return (tostring(s or ""):gsub("[%z\1-\8\11\12\14-\31\12
 ----------------------------------------------------------------------
 -- UI
 ----------------------------------------------------------------------
-local W, H = 340, 400
+local W, H = 340, 428
 local gui = new("ScreenGui", { Name = "NXPapan", ResetOnSpawn = false, ZIndexBehavior = Enum.ZIndexBehavior.Sibling, Parent = parentGui })
 local main = new("Frame", {
     Size = UDim2.fromOffset(W, H), Position = UDim2.new(0.5, -W / 2, 0.5, -H / 2),
@@ -107,10 +107,25 @@ corner(box, 7)
 new("UIPadding", { PaddingLeft = UDim.new(0, 10), Parent = box })
 stroke(box, 0.75)
 
--- Card remote
-local c2 = card(72, 180, "PILIH REMOTE PAPAN")
+-- Card rekam (cara paling ampuh)
+local cR = card(72, 78, "CARA AMPUH: REKAM")
+new("TextLabel", {
+    Size = UDim2.new(1, -20, 0, 26), Position = UDim2.fromOffset(10, 22), BackgroundTransparency = 1,
+    Text = "1) Tekan REKAM  2) Di game, pilih 1 teks papan (preset) biasa  3) Balik sini, ketik teks, SET TEKS",
+    Font = Enum.Font.Gotham, TextSize = 10, TextColor3 = DIM, TextWrapped = true,
+    TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, Parent = cR,
+})
+local rekamBtn = new("TextButton", {
+    Size = UDim2.new(1, -20, 0, 22), Position = UDim2.fromOffset(10, 50), BackgroundColor3 = ACCENT,
+    BorderSizePixel = 0, Text = "REKAM", Font = Enum.Font.GothamBold, TextSize = 11, TextColor3 = INK,
+    AutoButtonColor = true, Parent = cR,
+})
+corner(rekamBtn, 6)
+
+-- Card remote (manual, cadangan)
+local c2 = card(158, 110, "MANUAL (CADANGAN)")
 local scanBtn = new("TextButton", {
-    Size = UDim2.fromOffset(90, 22), Position = UDim2.new(1, -98, 0, 5), BackgroundColor3 = PANEL,
+    Size = UDim2.fromOffset(84, 20), Position = UDim2.new(1, -92, 0, 4), BackgroundColor3 = PANEL,
     BorderSizePixel = 0, Text = "CARI REMOTE", Font = Enum.Font.GothamBold, TextSize = 10, TextColor3 = TEXT,
     AutoButtonColor = true, Parent = c2,
 })
@@ -125,10 +140,10 @@ new("UIListLayout", { Padding = UDim.new(0, 3), SortOrder = Enum.SortOrder.Layou
 
 -- Status
 local status = new("TextLabel", {
-    Size = UDim2.new(1, 0, 0, 44), Position = UDim2.fromOffset(0, 258), BackgroundTransparency = 1,
+    Size = UDim2.new(1, 0, 0, 40), Position = UDim2.fromOffset(0, 274), BackgroundTransparency = 1,
     Font = Enum.Font.Gotham, TextSize = 11, TextColor3 = DIM, TextWrapped = true,
     TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top,
-    Text = "Tekan CARI REMOTE, pilih salah satu, ketik teks, lalu SET TEKS. Kalau belum benar, coba remote lain.",
+    Text = "Disarankan pakai REKAM (paling ampuh). CARI REMOTE cuma cadangan.",
     Parent = body,
 })
 
@@ -253,18 +268,106 @@ end
 setBtn.MouseButton1Click:Connect(function()
     local text = box.Text
     if text == "" then setStatus("Ketik teksnya dulu.", BAD) return end
-    if not selected or not selected.Parent then setStatus("Pilih remote dulu (tekan CARI REMOTE lalu pilih).", BAD) return end
     setBtn.Text = "MENGIRIM..."
     task.spawn(function()
+        if captured and captured.remote and captured.remote.Parent then
+            local ok = replayCaptured(text)
+            setBtn.Text = "SET TEKS"
+            if ok then
+                setStatus("Terkirim (mode rekam). Cek papan kamu. Kalau belum berubah, REKAM lagi dan pilih preset yang benar-benar mengubah teks.", GOOD)
+            else
+                setStatus("Gagal kirim. Coba REKAM ulang.", BAD)
+            end
+            return
+        end
+        if not selected or not selected.Parent then
+            setBtn.Text = "SET TEKS"
+            setStatus("Belum ada yang direkam. Tekan REKAM dulu (disarankan), atau pilih remote manual di bawah.", BAD)
+            return
+        end
         local ok = fireRemote(selected, text)
         setBtn.Text = "SET TEKS"
         if ok then
-            setStatus(("Terkirim ke '%s'.\nKalau papan belum berubah, itu remote yang salah. Pilih remote lain lalu SET lagi."):format(clean(selected.Name)), GOOD)
+            setStatus(("Terkirim ke '%s' (manual). Belum berubah? pilih remote lain, atau pakai REKAM."):format(clean(selected.Name)), GOOD)
         else
-            setStatus("Gagal kirim ke remote ini. Coba remote lain.", BAD)
+            setStatus("Gagal kirim ke remote ini. Coba remote lain atau REKAM.", BAD)
         end
     end)
 end)
+
+
+----------------------------------------------------------------------
+-- REKAM (spy) argumen remote, lalu kirim ulang dengan teks custom
+----------------------------------------------------------------------
+local captured = nil
+local spying = false
+local hookInstalled = false
+
+local function getNamecall()
+    local f = getnamecallmethod or get_namecall_method
+    if type(f) == "function" then return f() end
+    return nil
+end
+
+local function installHook()
+    if hookInstalled then return true end
+    if type(hookmetamethod) ~= "function" then return false end
+    local ok = pcall(function()
+        local old
+        old = hookmetamethod(game, "__namecall", function(self, ...)
+            if spying then
+                local method = getNamecall()
+                if method == "FireServer" or method == "InvokeServer" then
+                    local cls = self.ClassName
+                    if cls == "RemoteEvent" or cls == "RemoteFunction" or cls == "UnreliableRemoteEvent" then
+                        captured = { remote = self, method = method, args = { ... } }
+                        spying = false
+                        task.spawn(function()
+                            local okF, full = pcall(function() return self:GetFullName() end)
+                            local n = 0
+                            for _ in pairs(captured.args) do n = n + 1 end
+                            setStatus(("TEREKAM: %s (%d argumen). Ketik teks, lalu SET TEKS."):format(clean(okF and full or self.Name), n), GOOD)
+                            rekamBtn.Text = "REKAM (ulang)"
+                        end)
+                    end
+                end
+            end
+            return old(self, ...)
+        end)
+    end)
+    hookInstalled = ok
+    return ok
+end
+
+rekamBtn.MouseButton1Click:Connect(function()
+    if not installHook() then
+        setStatus("Executor kamu tidak bisa merekam (tidak ada hookmetamethod). Pakai cara MANUAL di bawah.", BAD)
+        return
+    end
+    captured = nil
+    spying = true
+    rekamBtn.Text = "MEREKAM... pilih teks di game"
+    setStatus("Sekarang buka menu papan di game, pilih salah satu teks (preset) sekali. Nanti otomatis terekam.", ACCENT2)
+end)
+
+local function replayCaptured(text)
+    local args = {}
+    local replaced = false
+    local bestLen, bestIdx = -1, nil
+    for i, v in pairs(captured.args) do
+        args[i] = v
+        if type(v) == "string" and #v > bestLen then bestLen = #v; bestIdx = i end
+    end
+    if bestIdx then args[bestIdx] = text; replaced = true end
+    if not replaced then args[#args + 1] = text end
+    return pcall(function()
+        if captured.method == "InvokeServer" then
+            captured.remote:InvokeServer(table.unpack(args))
+        else
+            captured.remote:FireServer(table.unpack(args))
+        end
+    end)
+end
 
 ----------------------------------------------------------------------
 -- Minimize / tutup
